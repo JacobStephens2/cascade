@@ -29,16 +29,19 @@ jobs:
   build:
     name: Build release binary
     runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - name: Test
         working-directory: server
         run: cargo test --release
       - name: Build
         working-directory: server
         run: cargo build --release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cascade-sync-server
           path: server/target/release/cascade-sync-server
@@ -51,10 +54,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: production # approval gate lives here
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Fetch the built binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cascade-sync-server
           path: server/deploy/ansible/roles/cascade_sync/files/
@@ -64,7 +67,7 @@ jobs:
 
       - name: Install Ansible + collections
         run: |
-          pipx install --include-deps ansible
+          pipx install --include-deps ansible==14.6.0
           ansible-galaxy collection install -r server/deploy/ansible/requirements.yml
 
       - name: Configure SSH
