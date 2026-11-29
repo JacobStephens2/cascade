@@ -23,19 +23,20 @@ permissions:
   contents: write          # create the GitHub Release
   id-token: write          # OIDC provenance for the SignPath trusted build
 
-env:
-  RUSTUP_TOOLCHAIN: "1.100.1"
-
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      DOTNET_SDK_VERSION: "8.0.428"
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust (x86_64-pc-windows-msvc)
-        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update --target x86_64-pc-windows-msvc
+        uses: ./.github/actions/setup-release-rust
+        with:
+          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build cascade-uniffi DLL
@@ -57,16 +58,29 @@ jobs:
         working-directory: apps/windows
         run: pwsh ./scripts/build-asset.ps1
 
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: "8.0.428"
+      - name: Install .NET SDK
+        env:
+          DOTNET_SDK_SHA512: cce1dc5cfb2c5b73ddd9d3658f6009deb85be3a58dbec44a6dfe3910bb32b044ad2fc6bb28c77aded70c73270a204d207fe790dcb82ffca6c7b42c1335b51c21
+        run: |
+          $dotnet = Join-Path $env:RUNNER_TEMP 'cascade-dotnet'
+          $package = "dotnet-sdk-$env:DOTNET_SDK_VERSION-win-x64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $package
+          Invoke-WebRequest "https://builds.dotnet.microsoft.com/dotnet/Sdk/$env:DOTNET_SDK_VERSION/$package" -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA512 $archive).Hash -ne $env:DOTNET_SDK_SHA512) {
+            throw '.NET SDK checksum mismatch'
+          }
+          Expand-Archive $archive $dotnet
+          "DOTNET_ROOT=$dotnet" >> $env:GITHUB_ENV
+          $dotnet >> $env:GITHUB_PATH
 
       - name: Publish (self-contained folder)
         working-directory: apps/windows
-        run: >
-          dotnet publish Cascade/Cascade.csproj
-          -c Release -p:Platform=x64 -r win-x64 --self-contained
-          -o publish/x64
+        run: |
+          $actual = (dotnet --version).Trim()
+          if ($actual -ne $env:DOTNET_SDK_VERSION) {
+            throw "Expected SDK $env:DOTNET_SDK_VERSION, selected $actual"
+          }
+          dotnet publish Cascade/Cascade.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained -o publish/x64
 
       # SignPath signs the PE files INSIDE this uploaded artifact, per the
       # artifact configuration `windows-x64-zip` defined in the SignPath UI

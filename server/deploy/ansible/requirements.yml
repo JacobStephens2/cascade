@@ -5,5 +5,8 @@ collections:
     version: "4.2.0"
   - name: community.general
     version: "13.5.1"
+  # Required by community.general.
+  - name: community.library_inventory_filtering_v1
+    version: "1.1.5"
   - name: ansible.posix
     version: "2.2.2"

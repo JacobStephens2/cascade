@@ -29,12 +29,10 @@ jobs:
   build:
     name: Build release binary
     runs-on: ubuntu-latest
-    env:
-      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install Rust
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+        uses: ./.github/actions/setup-release-rust
       - name: Test
         working-directory: server
         run: cargo test --release
@@ -53,6 +51,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: production # approval gate lives here
+    env:
+      ANSIBLE_CORE_VERSION: "2.21.6"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -65,9 +65,23 @@ jobs:
       - name: Make the binary executable
         run: chmod +x server/deploy/ansible/roles/cascade_sync/files/cascade-sync-server
 
-      - name: Install Ansible + collections
+      - name: Install Ansible in a virtual environment
         run: |
-          pipx install --include-deps ansible==14.6.0
+          ansible_venv="$RUNNER_TEMP/cascade-ansible"
+          python3 -m venv "$ansible_venv"
+          "$ansible_venv/bin/python" -m pip install "ansible-core==$ANSIBLE_CORE_VERSION"
+          echo "$ansible_venv/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Ansible and install collections
+        run: |
+          ansible_bin="$RUNNER_TEMP/cascade-ansible/bin"
+          for cli in ansible-galaxy ansible-playbook; do
+            actual=$(readlink -f "$(command -v "$cli")")
+            expected=$(readlink -f "$ansible_bin/$cli")
+            printf '%s resolves to %s\n' "$cli" "$actual"
+            test "$actual" = "$expected"
+          done
+          test "$(ansible-playbook --version | sed -n '1p')" = "ansible-playbook [core $ANSIBLE_CORE_VERSION]"
           ansible-galaxy collection install -r server/deploy/ansible/requirements.yml
 
       - name: Configure SSH

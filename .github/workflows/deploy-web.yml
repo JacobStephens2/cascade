@@ -15,9 +15,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  RUSTUP_TOOLCHAIN: "1.100.1"
-
 jobs:
   deploy:
     name: Build and rsync
@@ -26,7 +23,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust (wasm32)
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --target wasm32-unknown-unknown
+        uses: ./.github/actions/setup-release-rust
+        with:
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 

@@ -1,0 +1,20 @@
+name: Set up release Rust
+description: Install the pinned Rust toolchain for deploy and release workflows
+inputs:
+  targets:
+    description: Comma-separated Rust targets to install
+    required: false
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RUSTUP_TOOLCHAIN: "1.100.1"
+        RUST_TARGETS: ${{ inputs.targets }}
+      run: |
+        targets=()
+        if [[ -n "$RUST_TARGETS" ]]; then
+          targets=(--target "$RUST_TARGETS")
+        fi
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update "${targets[@]}"
+        echo "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"

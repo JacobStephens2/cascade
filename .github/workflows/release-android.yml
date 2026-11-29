@@ -20,9 +20,6 @@ on:
 permissions:
   contents: write
 
-env:
-  RUSTUP_TOOLCHAIN: "1.100.1"
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,18 +36,27 @@ jobs:
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           cmdline-tools-version: "12266719"
-          # Install only the pinned command-line tools here. The APK build
-          # needs the NDK, SDK platform and build tools installed below.
+          # Set up only the pinned command-line tools. Install the other SDK
+          # packages separately to avoid sdkmanager's floating platform-tools.
           packages: ""
+      - name: Install Android platform-tools 37.0.3
+        run: |
+          archive="$RUNNER_TEMP/platform-tools.zip"
+          curl -fsSL https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip -o "$archive"
+          echo "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1  $archive" | sha256sum -c -
+          if [ -d "$ANDROID_HOME/platform-tools" ]; then
+            mv "$ANDROID_HOME/platform-tools" "$RUNNER_TEMP/preinstalled-platform-tools"
+          fi
+          unzip -q "$archive" -d "$ANDROID_HOME"
       - name: Install NDK + platform
         run: |
           sdkmanager --install "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
       - name: Install Rust + Android targets
-        run: >-
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
-          --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+        uses: ./.github/actions/setup-release-rust
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked --version 4.1.2
