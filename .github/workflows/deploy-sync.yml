@@ -30,15 +30,16 @@ jobs:
     name: Build release binary
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Rust
+        uses: ./.github/actions/setup-release-rust
       - name: Test
         working-directory: server
         run: cargo test --release
       - name: Build
         working-directory: server
         run: cargo build --release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cascade-sync-server
           path: server/target/release/cascade-sync-server
@@ -50,11 +51,13 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: production # approval gate lives here
+    env:
+      ANSIBLE_CORE_VERSION: "2.21.6"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Fetch the built binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cascade-sync-server
           path: server/deploy/ansible/roles/cascade_sync/files/
@@ -62,9 +65,23 @@ jobs:
       - name: Make the binary executable
         run: chmod +x server/deploy/ansible/roles/cascade_sync/files/cascade-sync-server
 
-      - name: Install Ansible + collections
+      - name: Install Ansible in a virtual environment
         run: |
-          pipx install --include-deps ansible
+          ansible_venv="$RUNNER_TEMP/cascade-ansible"
+          python3 -m venv "$ansible_venv"
+          "$ansible_venv/bin/python" -m pip install "ansible-core==$ANSIBLE_CORE_VERSION"
+          echo "$ansible_venv/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Ansible and install collections
+        run: |
+          ansible_bin="$RUNNER_TEMP/cascade-ansible/bin"
+          for cli in ansible-galaxy ansible-playbook; do
+            actual=$(readlink -f "$(command -v "$cli")")
+            expected=$(readlink -f "$ansible_bin/$cli")
+            printf '%s resolves to %s\n' "$cli" "$actual"
+            test "$actual" = "$expected"
+          done
+          test "$(ansible-playbook --version | sed -n '1p')" = "ansible-playbook [core $ANSIBLE_CORE_VERSION]"
           ansible-galaxy collection install -r server/deploy/ansible/requirements.yml
 
       - name: Configure SSH

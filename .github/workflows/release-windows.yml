@@ -26,16 +26,18 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      DOTNET_SDK_VERSION: "8.0.428"
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust (x86_64-pc-windows-msvc)
-        uses: dtolnay/rust-toolchain@stable
+        uses: ./.github/actions/setup-release-rust
         with:
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build cascade-uniffi DLL
         run: cargo build --release --target x86_64-pc-windows-msvc -p cascade-uniffi
@@ -50,29 +52,42 @@ jobs:
           Copy-Item -Force $dll (Join-Path $dest 'cascade_uniffi.dll')
 
       - name: Install ffmpeg
-        run: choco install ffmpeg -y --no-progress
+        run: choco install ffmpeg --version 9.1.0 -y --no-progress
       - name: Convert audio asset
         shell: pwsh
         working-directory: apps/windows
         run: pwsh ./scripts/build-asset.ps1
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
+      - name: Install .NET SDK
+        env:
+          DOTNET_SDK_SHA512: cce1dc5cfb2c5b73ddd9d3658f6009deb85be3a58dbec44a6dfe3910bb32b044ad2fc6bb28c77aded70c73270a204d207fe790dcb82ffca6c7b42c1335b51c21
+        run: |
+          $dotnet = Join-Path $env:RUNNER_TEMP 'cascade-dotnet'
+          $package = "dotnet-sdk-$env:DOTNET_SDK_VERSION-win-x64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $package
+          Invoke-WebRequest "https://builds.dotnet.microsoft.com/dotnet/Sdk/$env:DOTNET_SDK_VERSION/$package" -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA512 $archive).Hash -ne $env:DOTNET_SDK_SHA512) {
+            throw '.NET SDK checksum mismatch'
+          }
+          Expand-Archive $archive $dotnet
+          "DOTNET_ROOT=$dotnet" >> $env:GITHUB_ENV
+          $dotnet >> $env:GITHUB_PATH
 
       - name: Publish (self-contained folder)
         working-directory: apps/windows
-        run: >
-          dotnet publish Cascade/Cascade.csproj
-          -c Release -p:Platform=x64 -r win-x64 --self-contained
-          -o publish/x64
+        run: |
+          $actual = (dotnet --version).Trim()
+          if ($actual -ne $env:DOTNET_SDK_VERSION) {
+            throw "Expected SDK $env:DOTNET_SDK_VERSION, selected $actual"
+          }
+          dotnet publish Cascade/Cascade.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained -o publish/x64
 
       # SignPath signs the PE files INSIDE this uploaded artifact, per the
       # artifact configuration `windows-x64-zip` defined in the SignPath UI
       # (Cascade.exe, Cascade.dll, cascade_uniffi.dll at the artifact root).
       - name: Upload unsigned artifact
         id: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cascade-windows-x64
           path: apps/windows/publish/x64
@@ -84,7 +99,7 @@ jobs:
     steps:
       - name: Submit signing request to SignPath
         id: sign
-        uses: signpath/github-action-submit-signing-request@v1
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORG_ID }}
@@ -103,7 +118,7 @@ jobs:
           ls -la *.zip
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: "Cascade ${{ github.ref_name }} (Windows x64, signed)"
           files: Cascade-${{ github.ref_name }}-win-x64.zip
