@@ -95,6 +95,21 @@ test("an older query-string token is still shown", () => {
   assert.deepEqual(page.replacedWith, ["/auth/"]);
 });
 
+test("the page sets Referrer-Policy: no-referrer before any subresource", () => {
+  // A legacy link's token sits in this page's own URL, so the page must
+  // never be sent as the Referer of its icon (or any later navigation):
+  // that header is exactly what the access log records. The meta must
+  // precede the first subresource reference to govern its fetch.
+  const meta = html.match(/<meta\s+name="referrer"\s+content="no-referrer"\s*\/>/);
+  assert.ok(meta, "meta name=referrer content=no-referrer is present");
+  const firstSubresource = html.indexOf("<link");
+  assert.ok(firstSubresource !== -1, "page references a subresource");
+  assert.ok(
+    meta.index < firstSubresource,
+    "referrer meta comes before the first <link>",
+  );
+});
+
 test("a link with no token anywhere says so", () => {
   const page = runPage({});
   assert.match(page.content.innerHTML, /missing its token/);
