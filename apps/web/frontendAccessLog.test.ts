@@ -7,7 +7,9 @@ import test from "node:test";
 // token in the query string, and Apache's stock `combined` format logs the
 // whole request line (%r), query included - so a single-use sign-in token
 // would land in the access log. The shipped format must keep the combined
-// shape but build the request line from %m %U %H: %U is the path only.
+// shape but build the request line from %m %U %H (%U is the path only) and
+// leave the Referer out: its URL carries a query string too, and a page
+// whose own URL holds a token sends that URL as its subresources' Referer.
 //
 // Each VirtualHost block is checked on its own because the file's deploy
 // notes copy the HTTPS block alone into the certbot -le-ssl.conf file, so
@@ -47,6 +49,10 @@ test("both frontend VirtualHosts log without the query string", () => {
   for (const vhost of vhosts) {
     const format = customLogFormat(vhost);
     const directives = formatDirectives(format);
+    assert.ok(
+      !directives.includes("{Referer}i"),
+      "must not log %{Referer}i verbatim: a Referer URL carries its query string",
+    );
     assert.ok(directives.includes("U"), "logs the path (%U)");
     assert.ok(directives.includes("m"), "keeps the method (%m)");
     assert.ok(directives.includes("H"), "keeps the protocol (%H)");

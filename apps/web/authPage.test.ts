@@ -102,11 +102,13 @@ test("the page sets Referrer-Policy: no-referrer before any subresource", () => 
   // precede the first subresource reference to govern its fetch.
   const meta = html.match(/<meta\s+name="referrer"\s+content="no-referrer"\s*\/>/);
   assert.ok(meta, "meta name=referrer content=no-referrer is present");
-  const firstSubresource = html.indexOf("<link");
+  const firstSubresource = html.search(
+    /<(link|script|img|iframe|audio|video|source|embed|object|input|style)[\s>]/,
+  );
   assert.ok(firstSubresource !== -1, "page references a subresource");
   assert.ok(
     meta.index < firstSubresource,
-    "referrer meta comes before the first <link>",
+    "referrer meta comes before the first subresource tag",
   );
 });
 
