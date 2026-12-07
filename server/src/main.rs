@@ -599,6 +599,14 @@ mod tests {
             .expect("delete account");
         assert_eq!(deleted.status(), StatusCode::OK);
 
+        let remaining_tokens: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM login_tokens WHERE email = $1")
+                .bind(email)
+                .fetch_one(&pool)
+                .await
+                .expect("count magic-link tokens after account deletion");
+        assert_eq!(remaining_tokens, 0);
+
         let verification = post_json(&app, "/auth/verify", json!({"token": "unused-link"})).await;
         let account_exists: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)")
@@ -643,6 +651,33 @@ mod tests {
         assert_eq!(remaining_emails, ["active@example.com", "new@example.com"]);
     }
 
+    async fn seed_account_and_session(pool: &PgPool, user_id: Uuid, email: &str) {
+        sqlx::query(
+            "WITH account AS (INSERT INTO users (id, email) VALUES ($1, $2) RETURNING id) \
+             INSERT INTO sessions (token_hash, user_id, expires_at) \
+             SELECT $3, id, now() + interval '1 hour' FROM account",
+        )
+        .bind(user_id)
+        .bind(email)
+        .bind(hash_token("fixture-session"))
+        .execute(pool)
+        .await
+        .expect("seed account and session");
+    }
+
+    async fn dedicated_pool(pool: &PgPool) -> (PgPool, i32) {
+        let dedicated = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(pool.connect_options().as_ref().clone())
+            .await
+            .expect("open dedicated connection");
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&dedicated)
+            .await
+            .expect("read dedicated connection PID");
+        (dedicated, pid)
+    }
+
     async fn wait_for_database_lock(pool: &PgPool, pid: i32, is_blocking: bool) {
         let query = if is_blocking {
             "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
@@ -672,17 +707,7 @@ mod tests {
     async fn account_deletion_cleans_up_links_issued_before_it_finishes(pool: PgPool) {
         let email = "account@example.test";
         let user_id = Uuid::new_v4();
-        sqlx::query(
-            "WITH account AS (INSERT INTO users (id, email) VALUES ($1, $2) RETURNING id) \
-             INSERT INTO sessions (token_hash, user_id, expires_at) \
-             SELECT $3, id, now() + interval '1 hour' FROM account",
-        )
-        .bind(user_id)
-        .bind(email)
-        .bind(hash_token("fixture-session"))
-        .execute(&pool)
-        .await
-        .expect("seed account and session");
+        seed_account_and_session(&pool, user_id, email).await;
 
         let mut blocker = pool.begin().await.expect("start fixture transaction");
         let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
@@ -695,15 +720,7 @@ mod tests {
             .await
             .expect("pause deletion at the account row");
 
-        let issuer = PgPoolOptions::new()
-            .max_connections(1)
-            .connect_with(pool.connect_options().as_ref().clone())
-            .await
-            .expect("open dedicated issuer connection");
-        let issuer_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-            .fetch_one(&issuer)
-            .await
-            .expect("read issuer connection PID");
+        let (issuer, issuer_pid) = dedicated_pool(&pool).await;
 
         let request = Request::delete("/account")
             .header(header::AUTHORIZATION, "Bearer fixture-session")
@@ -742,6 +759,101 @@ mod tests {
                 .await
                 .expect("count links after account deletion");
         assert_eq!(remaining, i64::from(!issued_before_delete));
+    }
+
+    #[sqlx::test]
+    #[ignore = "requires PostgreSQL (see server/README.md)"]
+    async fn account_deletion_wins_against_an_in_flight_sign_in(pool: PgPool) {
+        let email = "racing@example.test";
+        let user_id = Uuid::new_v4();
+        seed_account_and_session(&pool, user_id, email).await;
+        insert_login_token(
+            &pool,
+            "racing-link",
+            email,
+            Utc::now() + Duration::minutes(15),
+        )
+        .await;
+
+        let (verifier, _) = dedicated_pool(&pool).await;
+        let (deleter, deleter_pid) = dedicated_pool(&pool).await;
+
+        let mut blocker = pool.begin().await.expect("start fixture transaction");
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker)
+            .await
+            .expect("read fixture connection PID");
+        sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .execute(&mut *blocker)
+            .await
+            .expect("pause sign-in at the account row");
+
+        // The sign-in consumes its token, then pauses on the account row lock
+        // before it can save the account and session.
+        let verifier_app = test_app(&verifier);
+        let mut verification = std::pin::pin!(post_json(
+            &verifier_app,
+            "/auth/verify",
+            json!({"token": "racing-link"})
+        ));
+        tokio::select! {
+            _ = &mut verification => panic!("sign-in completed while the account row was locked"),
+            () = wait_for_database_lock(&pool, blocker_pid, true) => {}
+        }
+
+        // Deletion then pauses on the consumed token the sign-in still holds.
+        let delete_request = Request::delete("/account")
+            .header(header::AUTHORIZATION, "Bearer fixture-session")
+            .body(Body::empty())
+            .expect("build delete request");
+        let mut deletion = std::pin::pin!(test_app(&deleter).oneshot(delete_request));
+        tokio::select! {
+            _ = &mut deletion => panic!("deletion completed while sign-in held the token"),
+            () = wait_for_database_lock(&pool, deleter_pid, false) => {}
+        }
+
+        blocker.commit().await.expect("release account row lock");
+        let verified = verification.await;
+        assert_eq!(verified.status(), StatusCode::OK);
+        let body = to_bytes(verified.into_body(), 1024)
+            .await
+            .expect("read sign-in response");
+        let account: Value = serde_json::from_slice(&body).expect("decode sign-in response");
+        let session_token = account["sessionToken"]
+            .as_str()
+            .expect("session token")
+            .to_owned();
+        let deleted = deletion.await.expect("delete account");
+        assert_eq!(deleted.status(), StatusCode::OK);
+
+        let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email = $1")
+            .bind(email)
+            .fetch_one(&pool)
+            .await
+            .expect("count accounts after deletion");
+        let tokens: i64 = sqlx::query_scalar("SELECT count(*) FROM login_tokens WHERE email = $1")
+            .bind(email)
+            .fetch_one(&pool)
+            .await
+            .expect("count magic-link tokens after deletion");
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+            .fetch_one(&pool)
+            .await
+            .expect("count sessions after deletion");
+        assert_eq!((users, tokens, sessions), (0, 0, 0));
+
+        // The session minted by the in-flight sign-in was cascaded away with
+        // the account, so it no longer authenticates.
+        let listening_request = Request::get("/listening")
+            .header(header::AUTHORIZATION, format!("Bearer {session_token}"))
+            .body(Body::empty())
+            .expect("build listening request");
+        let listening = test_app(&pool)
+            .oneshot(listening_request)
+            .await
+            .expect("read listening total");
+        assert_eq!(listening.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[test]
