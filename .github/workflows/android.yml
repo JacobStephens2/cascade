@@ -27,6 +27,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Keep equal to CARGO_NDK_VERSION in release-android.yml.
+      CARGO_NDK_VERSION: "4.1.2"
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK 17
@@ -50,7 +53,9 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+        run: |
+          cargo install cargo-ndk --locked --version "$CARGO_NDK_VERSION"
+          test "$(cargo ndk --version)" = "cargo-ndk $CARGO_NDK_VERSION"
       - name: Build debug APK
         working-directory: apps/android
         run: ./gradlew :app:assembleDebug --no-daemon

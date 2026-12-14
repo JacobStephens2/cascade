@@ -35,8 +35,13 @@ ansible/     role `cascade_sync`: postgres role/db, systemd unit (hardened),
 ## Prerequisites
 
 - A DigitalOcean API token (`export TF_VAR_do_token=...`).
-- Ansible + collections: `ansible-galaxy collection install -r ansible/requirements.yml`,
-  and `psycopg2` on the target host for the Postgres modules.
+- Ansible + collections: install Ansible from the hash-locked
+  `ansible/requirements.txt` (`pip install --require-hashes`), then download
+  the collections in `ansible/requirements.yml`, verify them against
+  `ansible/collections.sha256`, and install from the verified tarballs - the
+  exact sequence is in the header of
+  [`ansible/requirements.yml`](ansible/requirements.yml). Also `psycopg2` on
+  the target host for the Postgres modules.
 - A built release binary staged at
   `ansible/roles/cascade_sync/files/cascade-sync-server`
   (CI uploads it — see [`.github/workflows/deploy-sync.yml`](../../.github/workflows/deploy-sync.yml)).

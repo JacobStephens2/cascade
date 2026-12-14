@@ -69,7 +69,10 @@ jobs:
         run: |
           ansible_venv="$RUNNER_TEMP/cascade-ansible"
           python3 -m venv "$ansible_venv"
-          "$ansible_venv/bin/python" -m pip install "ansible-core==$ANSIBLE_CORE_VERSION"
+          # requirements.txt hash-locks ansible-core and every dependency pip
+          # resolves, so no transitive install can float. Its ansible-core
+          # version must equal ANSIBLE_CORE_VERSION, asserted in the next step.
+          "$ansible_venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r server/deploy/ansible/requirements.txt
           echo "$ansible_venv/bin" >> "$GITHUB_PATH"
 
       - name: Verify Ansible and install collections
@@ -82,7 +85,18 @@ jobs:
             test "$actual" = "$expected"
           done
           test "$(ansible-playbook --version | sed -n '1p')" = "ansible-playbook [core $ANSIBLE_CORE_VERSION]"
-          ansible-galaxy collection install -r server/deploy/ansible/requirements.yml
+          # requirements.yml versions every collection, dependencies included,
+          # so --no-deps fetches nothing else. Download the tarballs, verify
+          # each digest in collections.sha256, confirm no extra tarball
+          # arrived, then install from the verified files.
+          collections_dir="$RUNNER_TEMP/cascade-collections"
+          mkdir -p "$collections_dir"
+          ansible-galaxy collection download --no-cache --no-deps -r server/deploy/ansible/requirements.yml -p "$collections_dir"
+          (cd "$collections_dir" && sha256sum --strict -c "$GITHUB_WORKSPACE/server/deploy/ansible/collections.sha256")
+          expected=$(awk '{print $2}' server/deploy/ansible/collections.sha256 | LC_ALL=C sort)
+          actual=$(cd "$collections_dir" && printf '%s\n' *.tar.gz | LC_ALL=C sort)
+          test "$actual" = "$expected"
+          ansible-galaxy collection install --no-deps "$collections_dir"/*.tar.gz
 
       - name: Configure SSH
         run: |

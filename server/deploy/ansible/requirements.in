@@ -1,0 +1,5 @@
+# Source for requirements.txt, the hash-locked set deploy-sync.yml installs.
+# Keep this version equal to ANSIBLE_CORE_VERSION in .github/workflows/deploy-sync.yml.
+# Regenerate after a bump, from this directory:
+#   pip-compile --generate-hashes --no-strip-extras requirements.in
+ansible-core==2.21.6
