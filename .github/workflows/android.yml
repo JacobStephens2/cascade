@@ -50,7 +50,9 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+        run: |
+          cargo install cargo-ndk --locked --version 4.1.2
+          test "$(cargo ndk --version)" = "cargo-ndk 4.1.2"
       - name: Build debug APK
         working-directory: apps/android
         run: ./gradlew :app:assembleDebug --no-daemon

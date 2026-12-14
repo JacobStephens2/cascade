@@ -30,7 +30,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install wasm-pack
-        run: cargo install wasm-pack --locked --version 0.13.1
+        run: |
+          cargo install wasm-pack --locked --version 0.13.1
+          test "$(wasm-pack --version)" = "wasm-pack 0.13.1"
 
       - name: Build WASM bindings
         run: |

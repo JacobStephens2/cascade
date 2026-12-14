@@ -1,5 +1,9 @@
 ---
 # Install with: ansible-galaxy collection install -r requirements.yml
+# Every dependency collection is listed with its version: deploy-sync.yml
+# downloads with --no-deps and verifies tarballs against collections.sha256.
+# On a version bump, download the new set, re-run sha256sum on its tarballs,
+# and update collections.sha256 in the same change.
 collections:
   - name: community.postgresql
     version: "4.2.0"
