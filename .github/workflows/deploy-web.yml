@@ -19,6 +19,8 @@ jobs:
   deploy:
     name: Build and rsync
     runs-on: ubuntu-latest
+    env:
+      WASM_PACK_VERSION: "0.13.1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -31,8 +33,8 @@ jobs:
 
       - name: Install wasm-pack
         run: |
-          cargo install wasm-pack --locked --version 0.13.1
-          test "$(wasm-pack --version)" = "wasm-pack 0.13.1"
+          cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
+          test "$(wasm-pack --version)" = "wasm-pack $WASM_PACK_VERSION"
 
       - name: Build WASM bindings
         run: |

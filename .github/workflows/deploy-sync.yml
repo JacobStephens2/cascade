@@ -92,7 +92,7 @@ jobs:
           collections_dir="$RUNNER_TEMP/cascade-collections"
           mkdir -p "$collections_dir"
           ansible-galaxy collection download --no-cache --no-deps -r server/deploy/ansible/requirements.yml -p "$collections_dir"
-          (cd "$collections_dir" && sha256sum -c "$GITHUB_WORKSPACE/server/deploy/ansible/collections.sha256")
+          (cd "$collections_dir" && sha256sum --strict -c "$GITHUB_WORKSPACE/server/deploy/ansible/collections.sha256")
           expected=$(awk '{print $2}' server/deploy/ansible/collections.sha256 | LC_ALL=C sort)
           actual=$(cd "$collections_dir" && printf '%s\n' *.tar.gz | LC_ALL=C sort)
           test "$actual" = "$expected"
