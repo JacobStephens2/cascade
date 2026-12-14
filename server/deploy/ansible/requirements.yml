@@ -1,11 +1,14 @@
 ---
 # Install the verified way, as deploy-sync.yml does: download the tarballs,
-# check them against collections.sha256, then install from the files.
-# From this directory:
-#   ansible-galaxy collection download --no-cache --no-deps -r requirements.yml -p /tmp/cascade-collections
-#   cp collections.sha256 /tmp/cascade-collections/
-#   (cd /tmp/cascade-collections && sha256sum --strict -c collections.sha256)
-#   ansible-galaxy collection install --no-deps /tmp/cascade-collections/*.tar.gz
+# check them against collections.sha256, confirm the downloaded set is
+# exactly the manifest set, then install from the files. From this directory:
+#   set -e
+#   dir=$(mktemp -d)
+#   ansible-galaxy collection download --no-cache --no-deps -r requirements.yml -p "$dir"
+#   cp collections.sha256 "$dir/"
+#   (cd "$dir" && sha256sum --strict -c collections.sha256)
+#   test "$(cd "$dir" && printf '%s\n' *.tar.gz | LC_ALL=C sort)" = "$(awk '{print $2}' collections.sha256 | LC_ALL=C sort)"
+#   ansible-galaxy collection install --no-deps "$dir"/*.tar.gz
 # Every dependency collection is listed with its version, so --no-deps
 # fetches nothing else. On a version bump, download the new set, re-run
 # sha256sum on its tarballs, and update collections.sha256 in the same change.

@@ -40,7 +40,7 @@ deploy_readme = read("server/deploy/README.md")
 # Ansible: hash-locked pip install, version still asserted.
 check(
     "ansible-pip-require-hashes",
-    "--require-hashes" in sync and "requirements.txt" in sync,
+    bool(re.search(r"pip install --require-hashes \S+ -r \S*requirements\.txt", sync)),
 )
 check("ansible-pip-no-bare-install", not re.search(r'pip install "ansible-core==', sync))
 if pip_req:
@@ -74,7 +74,17 @@ check(
     "galaxy-sha256-verified-in-workflow",
     "sha256sum --strict -c" in sync and "collections.sha256" in sync,
 )
-check("galaxy-install-no-deps", "--no-deps" in sync)
+check(
+    "galaxy-download-no-cache-no-deps",
+    "ansible-galaxy collection download --no-cache --no-deps" in sync,
+)
+check("galaxy-install-no-deps", "ansible-galaxy collection install --no-deps" in sync)
+check(
+    "manual-sequence-is-the-workflow-sequence",
+    "dir=$(mktemp -d)" in galaxy_req
+    and "*.tar.gz | LC_ALL=C sort" in galaxy_req
+    and "ansible-galaxy collection install --no-deps" in galaxy_req,
+)
 if manifest:
     files = re.findall(r"^[0-9a-f]{64}  (\S+\.tar\.gz)$", manifest, re.M)
     expect = sorted(f"{name.replace('.', '-')}-{ver}.tar.gz" for name, ver in entries)
@@ -101,12 +111,12 @@ with tempfile.TemporaryDirectory(prefix="cascade-workflow-pins-") as tmp:
     coll.mkdir()
     (coll / "a-1.tar.gz").write_text("x")
     (coll / "b-2.tar.gz").write_text("y")
-    good = subprocess.run(
-        ["sha256sum", "a-1.tar.gz"], cwd=coll, capture_output=True, text=True
-    ).stdout
     bad_manifest = Path(tmp) / "collections.sha256"
-    bad_manifest.write_text(good + "abc123  b-2.tar.gz\n")
     try:
+        good = subprocess.run(
+            ["sha256sum", "a-1.tar.gz"], cwd=coll, capture_output=True, text=True
+        ).stdout
+        bad_manifest.write_text(good + "abc123  b-2.tar.gz\n")
         proc = subprocess.run(
             ["sha256sum", *flags, "-c", str(bad_manifest)],
             cwd=coll,
