@@ -163,18 +163,17 @@ async fn metrics(State(state): State<AppState>) -> String {
 }
 
 /// Map a request method to a bounded Prometheus label value.
-/// Anything outside the fixed set is recorded as `other` so a custom
-/// method token on a matched path (Axum's 405 fallback runs inside
-/// `track_metrics`) cannot create a new series per token.
+/// Only the methods this service routes (`GET`, `POST`, `PUT`, `DELETE`)
+/// keep their own label value; every other method is recorded as `other`
+/// so a disallowed or custom method token on a matched path (Axum's 405
+/// fallback runs inside `track_metrics`) cannot create a new series per
+/// token.
 fn method_label(method: &Method) -> &'static str {
     match *method {
         Method::GET => "GET",
-        Method::HEAD => "HEAD",
         Method::POST => "POST",
         Method::PUT => "PUT",
-        Method::PATCH => "PATCH",
         Method::DELETE => "DELETE",
-        Method::OPTIONS => "OPTIONS",
         _ => "other",
     }
 }
@@ -902,17 +901,23 @@ mod tests {
     fn method_label_bounds_cardinality() {
         for (method, expected) in [
             (Method::GET, "GET"),
-            (Method::HEAD, "HEAD"),
             (Method::POST, "POST"),
             (Method::PUT, "PUT"),
-            (Method::PATCH, "PATCH"),
             (Method::DELETE, "DELETE"),
-            (Method::OPTIONS, "OPTIONS"),
         ] {
             assert_eq!(method_label(&method), expected);
         }
-        assert_eq!(method_label(&Method::TRACE), "other");
-        assert_eq!(method_label(&Method::CONNECT), "other");
+        // Every other method, standard or custom, is disallowed as a label
+        // value and collapses to the single constant.
+        for method in [
+            Method::HEAD,
+            Method::PATCH,
+            Method::OPTIONS,
+            Method::TRACE,
+            Method::CONNECT,
+        ] {
+            assert_eq!(method_label(&method), "other");
+        }
         assert_eq!(
             method_label(&Method::from_bytes(b"BREW").expect("custom method")),
             "other"
@@ -943,30 +948,42 @@ mod tests {
         });
 
         // The blocking client must not run on the async runtime thread that
-        // also drives the test server.
-        let response = tokio::task::spawn_blocking(move || {
-            let mut stream = std::net::TcpStream::connect(addr).expect("connect to test server");
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-                .expect("set read timeout");
-            stream
-                .write_all(
-                    format!("BREW /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n")
-                        .as_bytes(),
-                )
-                .expect("write request");
-            let mut response = String::new();
-            stream.read_to_string(&mut response).expect("read response");
-            response
+        // also drives the test server. `BREW` is a custom method token and
+        // `PATCH` is a standard method outside the allowed label set; both
+        // are disallowed as label values.
+        let responses = tokio::task::spawn_blocking(move || {
+            ["BREW", "PATCH"]
+                .into_iter()
+                .map(|method| {
+                    let mut stream =
+                        std::net::TcpStream::connect(addr).expect("connect to test server");
+                    stream
+                        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                        .expect("set read timeout");
+                    stream
+                        .write_all(
+                            format!(
+                                "{method} /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+                            )
+                            .as_bytes(),
+                        )
+                        .expect("write request");
+                    let mut response = String::new();
+                    stream.read_to_string(&mut response).expect("read response");
+                    response
+                })
+                .collect::<Vec<_>>()
         })
         .await
         .expect("client task");
         server.abort();
 
-        assert!(
-            response.contains("405"),
-            "expected 405 for unknown method, got: {response}"
-        );
+        for response in &responses {
+            assert!(
+                response.contains("405"),
+                "expected 405 for disallowed method, got: {response}"
+            );
+        }
         let rendered = handle.render();
         assert!(
             rendered.contains("cascade_sync_http_requests_total"),
@@ -983,6 +1000,10 @@ mod tests {
         assert!(
             !rendered.contains("BREW"),
             "custom method token must not appear as a label value, got: {rendered}"
+        );
+        assert!(
+            !rendered.contains("method=\"PATCH\""),
+            "disallowed method must not appear as a label value, got: {rendered}"
         );
     }
 }
