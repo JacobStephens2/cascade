@@ -64,7 +64,7 @@ DATABASE_URL=postgres://localhost/postgres cargo test -- --include-ignored
 ```
 
 SQLx creates and migrates a separate database for each magic-link test. These
-tests use the log-only mailer.
+tests use test mailers: log-only, plus a failing double for delivery failure.
 
 ## Deploy (to do — coordinated with the feature release)
 

@@ -609,6 +609,13 @@ mod tests {
             .expect("count magic-link tokens")
     }
 
+    async fn remaining_login_token_emails(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT email FROM login_tokens ORDER BY email")
+            .fetch_all(pool)
+            .await
+            .expect("read remaining magic-link tokens")
+    }
+
     #[sqlx::test]
     #[ignore = "requires PostgreSQL (see server/README.md)"]
     async fn account_deletion_invalidates_unused_sign_in_link(pool: PgPool) {
@@ -711,12 +718,10 @@ mod tests {
         let verification = post_json(&app, "/auth/verify", json!({"token": "no-such-link"})).await;
         assert_eq!(verification.status(), StatusCode::BAD_REQUEST);
 
-        let remaining_emails: Vec<String> =
-            sqlx::query_scalar("SELECT email FROM login_tokens ORDER BY email")
-                .fetch_all(&pool)
-                .await
-                .expect("read remaining magic-link tokens");
-        assert_eq!(remaining_emails, ["active@example.com"]);
+        assert_eq!(
+            remaining_login_token_emails(&pool).await,
+            ["active@example.com"]
+        );
     }
 
     #[sqlx::test]
@@ -742,12 +747,10 @@ mod tests {
         let requested = post_json(&app, "/auth/request", json!({"email": "new@example.com"})).await;
         assert_eq!(requested.status(), StatusCode::OK);
 
-        let remaining_emails: Vec<String> =
-            sqlx::query_scalar("SELECT email FROM login_tokens ORDER BY email")
-                .fetch_all(&pool)
-                .await
-                .expect("read remaining magic-link tokens");
-        assert_eq!(remaining_emails, ["active@example.com", "new@example.com"]);
+        assert_eq!(
+            remaining_login_token_emails(&pool).await,
+            ["active@example.com", "new@example.com"]
+        );
     }
 
     async fn seed_account_and_session(pool: &PgPool, user_id: Uuid, email: &str) {
