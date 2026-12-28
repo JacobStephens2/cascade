@@ -229,6 +229,20 @@ fn normalize_email(raw: &str) -> Option<String> {
     }
 }
 
+/// Delete every login token whose expiry has passed. Rows locked by
+/// another request (an in-flight verify or account deletion) are left
+/// for the next auth request to prune, via `SKIP LOCKED`.
+async fn prune_expired_login_tokens(pool: &PgPool) -> AppResult<()> {
+    sqlx::query(
+        "DELETE FROM login_tokens WHERE token_hash IN (\
+             SELECT token_hash FROM login_tokens WHERE expires_at <= now() FOR UPDATE SKIP LOCKED\
+         )",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Serialize link issuance and account deletion for the same email address.
 async fn lock_login_email(tx: &mut Transaction<'_, Postgres>, email: &str) -> AppResult<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
@@ -346,14 +360,7 @@ async fn auth_request(
     let Some(email) = normalize_email(&body.email) else {
         return Ok(ok());
     };
-    // Leave rows locked by another request for the next issuance to prune.
-    sqlx::query(
-        "DELETE FROM login_tokens WHERE token_hash IN (\
-             SELECT token_hash FROM login_tokens WHERE expires_at <= now() FOR UPDATE SKIP LOCKED\
-         )",
-    )
-    .execute(&state.pool)
-    .await?;
+    prune_expired_login_tokens(&state.pool).await?;
 
     let mut tx = state.pool.begin().await?;
     lock_login_email(&mut tx, &email).await?;
@@ -369,8 +376,19 @@ async fn auth_request(
     let link = build_sign_in_link(&state.frontend_origin, &token, body.platform.as_deref());
     if let Err(e) = state.mailer.send_login_link(&email, &link, &token).await {
         // Don't fail the request — log and still return 200. A retry just mints
-        // another link.
+        // another link. Delete the token nobody received, so its row does
+        // not linger as a live sign-in credential until expiry. That
+        // cleanup is best-effort too: a failure leaves the row for the
+        // expired-token prune and must not change the 200.
         tracing::error!(error = ?e, "failed to send magic link");
+        if let Err(e) =
+            sqlx::query("DELETE FROM login_tokens WHERE token_hash = $1 AND used = FALSE")
+                .bind(hash_token(&token))
+                .execute(&state.pool)
+                .await
+        {
+            tracing::error!(error = ?e, "failed to delete undelivered login token");
+        }
     }
     Ok(ok())
 }
@@ -381,11 +399,15 @@ async fn auth_verify(
     State(state): State<AppState>,
     Json(body): Json<VerifyRequest>,
 ) -> AppResult<Json<VerifyResponse>> {
-    // Hold the token row lock until the account and session are saved, so
-    // account deletion can't finish between consuming the link and signing in.
+    prune_expired_login_tokens(&state.pool).await?;
+    // Consume the token by deleting its row. The delete holds the row
+    // lock until the account and session are saved, so account deletion
+    // can't finish between consuming the link and signing in, and a
+    // concurrent replay of the same link finds no row once this
+    // transaction commits.
     let mut tx = state.pool.begin().await?;
     let email: Option<String> = sqlx::query_scalar(
-        "UPDATE login_tokens SET used = TRUE \
+        "DELETE FROM login_tokens \
          WHERE token_hash = $1 AND used = FALSE AND expires_at > statement_timestamp() \
          RETURNING email",
     )
@@ -544,9 +566,13 @@ mod tests {
     const FIXTURE_SESSION: &str = "fixture-session";
 
     fn test_app(pool: &PgPool) -> Router {
+        test_app_with_mailer(pool, Mailer::LogOnly)
+    }
+
+    fn test_app_with_mailer(pool: &PgPool, mailer: Mailer) -> Router {
         build_app(AppState {
             pool: pool.clone(),
-            mailer: Mailer::LogOnly,
+            mailer,
             frontend_origin: "https://cascade.example".into(),
             metrics_handle: PrometheusBuilder::new().build_recorder().handle(),
         })
@@ -581,6 +607,13 @@ mod tests {
             .fetch_one(pool)
             .await
             .expect("count magic-link tokens")
+    }
+
+    async fn remaining_login_token_emails(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT email FROM login_tokens ORDER BY email")
+            .fetch_all(pool)
+            .await
+            .expect("read remaining magic-link tokens")
     }
 
     #[sqlx::test]
@@ -627,6 +660,72 @@ mod tests {
 
     #[sqlx::test]
     #[ignore = "requires PostgreSQL (see server/README.md)"]
+    async fn using_sign_in_link_deletes_its_token(pool: PgPool) {
+        let app = test_app(&pool);
+        let email = "used@example.com";
+        insert_login_token(
+            &pool,
+            "one-time-link",
+            email,
+            Utc::now() + Duration::minutes(15),
+        )
+        .await;
+
+        let signed_in = post_json(&app, "/auth/verify", json!({"token": "one-time-link"})).await;
+        assert_eq!(signed_in.status(), StatusCode::OK);
+
+        assert_eq!(count_login_tokens(&pool, email).await, 0);
+
+        // The consumed link does not sign in a second time.
+        let replayed = post_json(&app, "/auth/verify", json!({"token": "one-time-link"})).await;
+        assert_eq!(replayed.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test]
+    #[ignore = "requires PostgreSQL (see server/README.md)"]
+    async fn failed_delivery_deletes_its_token(pool: PgPool) {
+        let app = test_app_with_mailer(&pool, Mailer::Failing);
+        let email = "undelivered@example.com";
+
+        let requested = post_json(&app, "/auth/request", json!({"email": email})).await;
+        // A delivery failure still returns 200, so the endpoint never
+        // reveals anything about the address.
+        assert_eq!(requested.status(), StatusCode::OK);
+
+        assert_eq!(count_login_tokens(&pool, email).await, 0);
+    }
+
+    #[sqlx::test]
+    #[ignore = "requires PostgreSQL (see server/README.md)"]
+    async fn verifying_prunes_expired_tokens(pool: PgPool) {
+        let app = test_app(&pool);
+        let now = Utc::now();
+        insert_login_token(
+            &pool,
+            "expired-link",
+            "expired@example.com",
+            now - Duration::minutes(1),
+        )
+        .await;
+        insert_login_token(
+            &pool,
+            "active-link",
+            "active@example.com",
+            now + Duration::minutes(15),
+        )
+        .await;
+
+        let verification = post_json(&app, "/auth/verify", json!({"token": "no-such-link"})).await;
+        assert_eq!(verification.status(), StatusCode::BAD_REQUEST);
+
+        assert_eq!(
+            remaining_login_token_emails(&pool).await,
+            ["active@example.com"]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "requires PostgreSQL (see server/README.md)"]
     async fn issuing_sign_in_link_prunes_expired_tokens(pool: PgPool) {
         let app = test_app(&pool);
         let now = Utc::now();
@@ -648,12 +747,10 @@ mod tests {
         let requested = post_json(&app, "/auth/request", json!({"email": "new@example.com"})).await;
         assert_eq!(requested.status(), StatusCode::OK);
 
-        let remaining_emails: Vec<String> =
-            sqlx::query_scalar("SELECT email FROM login_tokens ORDER BY email")
-                .fetch_all(&pool)
-                .await
-                .expect("read remaining magic-link tokens");
-        assert_eq!(remaining_emails, ["active@example.com", "new@example.com"]);
+        assert_eq!(
+            remaining_login_token_emails(&pool).await,
+            ["active@example.com", "new@example.com"]
+        );
     }
 
     async fn seed_account_and_session(pool: &PgPool, user_id: Uuid, email: &str) {
