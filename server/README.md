@@ -15,7 +15,8 @@ Four tables (`migrations/0001_init.sql`):
 
 - `users` — id + email (the only PII; no password).
 - `login_tokens` — single-use, short-lived magic-link tokens (stored hashed).
-  Issuing a new token prunes expired ones.
+  A token's row is deleted when it is used or when delivery fails, and the
+  auth endpoints prune expired rows.
 - `sessions` — opaque server-side session tokens (stored hashed). Opaque, not
   JWT, so logout revokes a session immediately and account deletion revokes all
   sessions for that account.

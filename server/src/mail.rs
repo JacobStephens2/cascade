@@ -16,6 +16,9 @@ pub enum Mailer {
     },
     /// No SMTP configured — log the link instead of sending it.
     LogOnly,
+    /// Test double: every send fails, as a broken SMTP server would.
+    #[cfg(test)]
+    Failing,
 }
 
 impl Mailer {
@@ -54,6 +57,8 @@ impl Mailer {
     /// surrounding URL (which some mail clients render in copy-unfriendly ways).
     pub async fn send_login_link(&self, to: &str, link: &str, token: &str) -> anyhow::Result<()> {
         match self {
+            #[cfg(test)]
+            Mailer::Failing => Err(anyhow::anyhow!("test mailer always fails")),
             Mailer::LogOnly => {
                 tracing::info!(%to, %link, "magic link (log-only mailer)");
                 Ok(())
