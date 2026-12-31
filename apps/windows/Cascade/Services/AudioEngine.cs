@@ -145,9 +145,14 @@ public sealed class AudioEngine : IDisposable
         ReportStopped("The sound could not be played. Press Play to try again.");
     }
 
-    // Neither source has an end, so reaching one is a failure too.
-    private void OnMediaEnded(MediaPlayer sender, object args) =>
-        ReportStopped("The sound stopped. Press Play to start it again.");
+    // Neither source has an end, so stopping at one is a failure too. If the
+    // sound goes on, it was only the recording starting over, or a source we
+    // have since left.
+    private void OnMediaEnded(MediaPlayer sender, object args) => _dispatcher.TryEnqueue(() =>
+    {
+        if (_player.PlaybackSession.PlaybackState is MediaPlaybackState.Paused or MediaPlaybackState.None)
+            ReportStopped("The sound stopped. Press Play to start it again.");
+    });
 
     private void ReportStarted() => _dispatcher.TryEnqueue(() =>
     {
