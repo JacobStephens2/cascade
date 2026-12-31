@@ -527,7 +527,8 @@ body {
   letter-spacing: 0.05em;
 }
 
-.volume-slider input[type="range"] {
+/* Every slider. The input's --pct is where the filled part ends. */
+input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
@@ -543,7 +544,12 @@ body {
   outline: none;
 }
 
-.volume-slider input[type="range"]::-webkit-slider-thumb {
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 8px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 18px;
@@ -556,11 +562,11 @@ body {
   transition: transform 0.12s ease;
 }
 
-.volume-slider input[type="range"]::-webkit-slider-thumb:active {
+input[type="range"]::-webkit-slider-thumb:active {
   transform: scale(1.15);
 }
 
-.volume-slider input[type="range"]::-moz-range-thumb {
+input[type="range"]::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -568,6 +574,104 @@ body {
   border: 2px solid var(--accent);
   box-shadow: 0 0 16px var(--accent-glow);
   cursor: pointer;
+}
+
+/* ------------------------------------------------------------------- sound */
+
+.sound-controls {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sound-controls__switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.sound-controls__name,
+.sound-controls__label {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.sound-controls__hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.sound-controls__switch input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid var(--ink-faint);
+  background: var(--paper);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.sound-controls__switch input::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink-dim);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.sound-controls__switch input:checked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sound-controls__switch input:checked::before {
+  transform: translateX(18px);
+  background: var(--accent);
+}
+
+.sound-controls__switch input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.sound-controls__scene {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.sound-controls__slider {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sound-controls__label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.sound-controls__value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  letter-spacing: 0.05em;
 }
 
 /* ------------------------------------------------------------------ timer */

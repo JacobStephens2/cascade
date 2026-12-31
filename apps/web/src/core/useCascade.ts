@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import init, { CascadeCore } from "../wasm/cascade_wasm.js";
 import wasmUrl from "../wasm/cascade_wasm_bg.wasm?url";
+import liveWasmUrl from "../wasm/cascade_sound_wasm.wasm?url";
+import workletSource from "../audio/waterfall.worklet.js?raw";
 import { WebAudioEngine } from "../audio/WebAudioEngine";
 import { carryRequests } from "../sync/carrier";
 import type { Command, Effect, Snapshot, TimerKind } from "./types";
@@ -42,6 +44,9 @@ interface UseCascadeResult {
   ready: boolean;
   snapshot: Snapshot | null;
   loadError: string | null;
+  /** False once the live waterfall was asked for and couldn't run here, so the
+   * recording plays in its place. */
+  liveWorks: boolean;
   /** Dispatches one command. Its request effects are carried like any
    * dispatch's; `keepalive` lets them outlive a closing page. */
   dispatch: (command: Command, options?: DispatchOptions) => void;
@@ -68,11 +73,28 @@ export function useCascade(): UseCascadeResult {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [liveWorks, setLiveWorks] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        const audio = new WebAudioEngine(
+          { recordingUrl: WATERFALL_URL, wasmUrl: liveWasmUrl, workletSource },
+          {
+            onStarted: () => dispatchInternal({ type: "platformPlaybackStarted" }),
+            onFailed: (message) =>
+              dispatchInternal({ type: "platformPlaybackError", message }),
+            // Stop counting listening time, then play what still works.
+            onLost: () => {
+              dispatchInternal({ type: "platformPlaybackPaused" });
+              dispatchInternal({ type: "play" });
+            },
+            onLiveWorks: setLiveWorks,
+          },
+        );
+        // Alongside the core, so a tap on a fresh page finds it here.
+        audio.warmUp();
         await init({ module_or_path: wasmUrl });
         if (cancelled) return;
 
@@ -91,7 +113,7 @@ export function useCascade(): UseCascadeResult {
         // ignores a missing/incompatible blob and only adopts the fallback id
         // if the listening blob has none.
         coreRef.current = new CascadeCore();
-        audioRef.current = new WebAudioEngine(WATERFALL_URL);
+        audioRef.current = audio;
         dispatchInternal({
           type: "restore",
           settingsJson: readStorage(SETTINGS_STORAGE_KEY),
@@ -100,6 +122,7 @@ export function useCascade(): UseCascadeResult {
             readStorage(LEGACY_DEVICE_KEY) || crypto.randomUUID(),
           accountJson: readStorage(ACCOUNT_STORAGE_KEY),
         });
+        audio.prepare();
         setReady(true);
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : String(err));
@@ -110,28 +133,20 @@ export function useCascade(): UseCascadeResult {
     };
   }, []);
 
-  const runEffects = useCallback(async (effects: Effect[]) => {
+  const runEffects = useCallback((effects: Effect[]) => {
     const audio = audioRef.current;
     if (!audio) return;
     for (const effect of effects) {
       switch (effect.type) {
         case "startPlayback":
-          try {
-            await audio.start(effect.gain);
-            queueMicrotask(() =>
-              dispatchInternal({ type: "platformPlaybackStarted" }),
-            );
-          } catch (err) {
-            queueMicrotask(() =>
-              dispatchInternal({
-                type: "platformPlaybackError",
-                message: err instanceof Error ? err.message : String(err),
-              }),
-            );
-          }
+          // Reports back through `onStarted` or `onFailed`.
+          audio.start(effect.gain);
           break;
         case "pausePlayback":
-          await audio.pause();
+          audio.pause();
+          break;
+        case "setSound":
+          audio.setSound(effect);
           break;
         case "setPlatformVolume":
           audio.setVolume(effect.gain);
@@ -174,7 +189,7 @@ export function useCascade(): UseCascadeResult {
         effects: Effect[];
       };
       setSnapshot(update.snapshot);
-      void runEffects(update.effects);
+      runEffects(update.effects);
       carryRequests(update.effects, (outcome) => dispatchInternal(outcome), options);
     },
     [runEffects],
@@ -210,12 +225,13 @@ export function useCascade(): UseCascadeResult {
   // Media Session: lets macOS route the keyboard's play/pause media key (and
   // Control Center / Now Playing) to the app. The OS decides whether to send
   // "play" or "pause" based on the playbackState we report below.
+  const live = snapshot?.sound.live === true && liveWorks;
   useEffect(() => {
     if (!ready || !("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
     ms.metadata = new MediaMetadata({
       title: "Cascade",
-      artist: "The Falls",
+      artist: live ? "Live waterfall" : "The Falls",
       artwork: [
         { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
         { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -229,7 +245,7 @@ export function useCascade(): UseCascadeResult {
       ms.setActionHandler("pause", null);
       ms.setActionHandler("stop", null);
     };
-  }, [ready, dispatchInternal]);
+  }, [ready, live, dispatchInternal]);
 
   // Keep the OS Now Playing state in sync so the media key toggles correctly.
   useEffect(() => {
@@ -290,17 +306,17 @@ export function useCascade(): UseCascadeResult {
   }, [ready, snapshot]);
 
   // Autoplay policy can leave a restored "playing" session suspended until the
-  // user interacts. Resume the audio context on the first gesture.
+  // user interacts. Resume the audio context on a gesture; Safari counts the
+  // click, not the pointerdown. Does nothing once sound is running.
   useEffect(() => {
     if (!ready) return;
-    const resume = () => void audioRef.current?.resumeContext();
-    window.addEventListener("pointerdown", resume, { once: true });
-    window.addEventListener("keydown", resume, { once: true });
+    const resume = () => audioRef.current?.resumeContext();
+    const gestures = ["pointerdown", "click", "keydown"];
+    for (const g of gestures) window.addEventListener(g, resume);
     return () => {
-      window.removeEventListener("pointerdown", resume);
-      window.removeEventListener("keydown", resume);
+      for (const g of gestures) window.removeEventListener(g, resume);
     };
   }, [ready]);
 
-  return { ready, snapshot, loadError, dispatch };
+  return { ready, snapshot, loadError, liveWorks, dispatch };
 }

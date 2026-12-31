@@ -10,6 +10,10 @@ export type Command =
   | { type: "togglePlayback" }
   | { type: "setVolume"; percent: number }
   | { type: "toggleMute" }
+  /** Play the live waterfall, or the recording. */
+  | { type: "setLiveSound"; live: boolean }
+  /** The live waterfall's sliders, 0–100. */
+  | { type: "setScene"; height: number; distance: number; rain: number }
   | { type: "startSleepTimer"; minutes: number }
   | { type: "startPomodoro"; minutes: number }
   | { type: "startStopwatch" }
@@ -57,6 +61,15 @@ export type Effect =
   | { type: "startPlayback"; gain: number }
   | { type: "pausePlayback" }
   | { type: "setPlatformVolume"; gain: number }
+  /** Use this sound from now on, switching without a stop if playing. Sent
+   * after `restore` only if it isn't the recording. The sliders are 0–1. */
+  | {
+      type: "setSound";
+      live: boolean;
+      height: number;
+      distance: number;
+      rain: number;
+    }
   | { type: "persistSettings"; json: string }
   | { type: "persistListening"; json: string }
   /** Send to the sync server exactly as described; settle with
@@ -134,6 +147,14 @@ export interface AccountSnapshot {
   busy: boolean;
 }
 
+/** Which waterfall plays, and the live one's scene (0–100 each). */
+export interface SoundSnapshot {
+  live: boolean;
+  height: number;
+  distance: number;
+  rain: number;
+}
+
 export interface Snapshot {
   title: string;
   subtitle: string;
@@ -143,6 +164,7 @@ export interface Snapshot {
   /** Gain to output right now, 0–1: 0 while muted, else the curve applied. */
   outputGain: number;
   primaryButtonLabel: string;
+  sound: SoundSnapshot;
   timer: TimerSnapshot;
   timerOptions: TimerOptions;
   errorMessage: string | null;
