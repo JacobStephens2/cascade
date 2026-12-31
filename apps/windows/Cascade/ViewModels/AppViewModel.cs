@@ -87,7 +87,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         _dispatcher = dispatcher;
         _settings = new SettingsStore();
         _bridge = new CoreBridge();
-        _audio = new AudioEngine();
+        _audio = new AudioEngine(dispatcher);
         _smtc = new SmtcController(_audio.Player);
         _power = new PowerController();
         _tick = new TickScheduler(dispatcher);
@@ -95,8 +95,18 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         snapshot = JsonSerializer.Deserialize<CascadeSnapshot>(
             _bridge.Snapshot(), CascadeJson.Options)!;
 
-        _smtc.BindDispatch(Send);
+        // Media keys arrive on a Windows thread; every command belongs on ours.
+        _smtc.BindDispatch(command => _dispatcher.TryEnqueue(() => Send(command)));
         _smtc.Update(snapshot);
+
+        // Only the player knows when sound is really out; the core counts
+        // listening time from then, not from the press of Play.
+        _audio.Started += () => Send(new PlatformPlaybackStartedCommand());
+        _audio.Failed += message =>
+        {
+            _power.Release();
+            Send(new PlatformPlaybackErrorCommand(message));
+        };
 
         // Boot is one step: a fresh core, then one restore carrying both
         // persisted blobs (empty = none) and a fallback device id. The core
@@ -151,10 +161,6 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
                 case StartPlaybackEffect start:
                     _audio.Start(start.Gain);
                     _power.Acquire();
-                    // Tell the core the platform actually started; the dispatch is
-                    // sync, so post via the dispatcher queue to avoid recursing in
-                    // the same call frame.
-                    _dispatcher.TryEnqueue(() => Send(new PlatformPlaybackStartedCommand()));
                     break;
                 case PausePlaybackEffect:
                     _audio.Pause();
@@ -162,6 +168,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
                     break;
                 case SetPlatformVolumeEffect setVol:
                     _audio.SetVolume(setVol.Gain);
+                    break;
+                case SetSoundEffect sound:
+                    _audio.SetSound(sound.Live, sound.Height, sound.Distance, sound.Rain);
                     break;
                 case PersistSettingsEffect persist:
                     _settings.WriteSafely(persist.Json);
@@ -207,6 +216,17 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void ToggleMute() => Send(new ToggleMuteCommand());
+
+    [RelayCommand]
+    private void ToggleLiveSound() => Send(new SetLiveSoundCommand(!Snapshot.Sound.Live));
+
+    /// Move the live waterfall's sliders. A snapshot setting the sliders comes
+    /// back here too, and says nothing new.
+    public void SetScene(SoundSnapshot scene)
+    {
+        if (scene != Snapshot.Sound)
+            Send(new SetSceneCommand(scene.Height, scene.Distance, scene.Rain));
+    }
 
     [RelayCommand]
     private void ToggleListeningTracking() =>

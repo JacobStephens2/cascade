@@ -191,6 +191,62 @@
                                 Minimum="0" Maximum="100"
                                 ValueChanged="OnVolumeChanged" />
                         </StackPanel>
+
+                        <!-- Live waterfall: made as you listen instead of the
+                             recording. Its sliders show only while it is on. -->
+                        <StackPanel Width="360" HorizontalAlignment="Center" Spacing="16">
+                            <CheckBox
+                                HorizontalAlignment="Center"
+                                Content="Live waterfall"
+                                AutomationProperties.Name="Live waterfall"
+                                ToolTipService.ToolTip="Made as you listen, so it never repeats"
+                                FontSize="13"
+                                Foreground="{StaticResource InkDimBrush}"
+                                IsChecked="{x:Bind ViewModel.Snapshot.Sound.Live, Mode=OneWay}"
+                                Click="OnToggleLiveSound" />
+                            <StackPanel Spacing="16"
+                                        Visibility="{x:Bind local:Converters.VisibleIf(ViewModel.Snapshot.Sound.Live), Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <Grid>
+                                        <TextBlock Text="HEIGHT" Style="{StaticResource VolumeLabelTextStyle}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{x:Bind local:Converters.PercentLabel(ViewModel.Snapshot.Sound.Height), Mode=OneWay}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource InkBrush}" FontFamily="Consolas" />
+                                    </Grid>
+                                    <Slider x:Name="HeightSlider"
+                                            AutomationProperties.Name="Height"
+                                            Value="{x:Bind ViewModel.Snapshot.Sound.Height, Mode=OneWay}"
+                                            Minimum="0" Maximum="100"
+                                            ValueChanged="OnSceneChanged" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <Grid>
+                                        <TextBlock Text="DISTANCE" Style="{StaticResource VolumeLabelTextStyle}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{x:Bind local:Converters.PercentLabel(ViewModel.Snapshot.Sound.Distance), Mode=OneWay}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource InkBrush}" FontFamily="Consolas" />
+                                    </Grid>
+                                    <Slider x:Name="DistanceSlider"
+                                            AutomationProperties.Name="Distance"
+                                            Value="{x:Bind ViewModel.Snapshot.Sound.Distance, Mode=OneWay}"
+                                            Minimum="0" Maximum="100"
+                                            ValueChanged="OnSceneChanged" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <Grid>
+                                        <TextBlock Text="RAIN" Style="{StaticResource VolumeLabelTextStyle}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{x:Bind local:Converters.PercentLabel(ViewModel.Snapshot.Sound.Rain), Mode=OneWay}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource InkBrush}" FontFamily="Consolas" />
+                                    </Grid>
+                                    <Slider x:Name="RainSlider"
+                                            AutomationProperties.Name="Rain"
+                                            Value="{x:Bind ViewModel.Snapshot.Sound.Rain, Mode=OneWay}"
+                                            Minimum="0" Maximum="100"
+                                            ValueChanged="OnSceneChanged" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- Timer controls. The web collapses every preset section to a
@@ -336,7 +392,7 @@
                         Severity="Error" />
 
                     <!-- Footer -->
-                    <TextBlock Text="CASCADE · LOOPED"
+                    <TextBlock Text="{x:Bind local:Converters.FooterLabel(ViewModel.Snapshot.Sound.Live), Mode=OneWay}"
                                Style="{StaticResource FooterTextStyle}"
                                HorizontalAlignment="Center"
                                Margin="0,8,0,0" />
