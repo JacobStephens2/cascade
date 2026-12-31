@@ -27,6 +27,18 @@ _Avoid_: using "platform" for the shell itself
 **Watch app**:
 The Apple Watch client. It is not independently installed; it comes with the iPhone app.
 
+**Recording**:
+The 13-minute recorded waterfall, looped.
+_Avoid_: track, file (in user-facing copy)
+
+**Live waterfall**:
+The waterfall made as you listen, in place of the recording. Chosen with a switch.
+_Avoid_: generated, synthetic (in user-facing copy)
+
+**Scene**:
+How the live waterfall is set: its height, distance and rain, one slider each.
+_Avoid_: preset, mix
+
 **Timer preset**:
 A ready-made timer length the core offers for a focus session or sleep timer, alongside the user's own custom duration.
 _Avoid_: hard-coding preset lengths or labels in a shell

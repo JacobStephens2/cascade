@@ -7,8 +7,9 @@ pomodoro/sleep timers, volume, serialized settings, and time via explicit
 `Tick` events) and never touches an audio API. Each platform shell owns the
 side effects — audio playback, OS integration, and UI.
 
-The sound is a 13-minute recording of a waterfall. Cascade exists to play that
-one file, reliably, everywhere — without depending on a streaming service.
+The sound is a 13-minute recording of a waterfall. Cascade exists to play it,
+reliably, everywhere — without depending on a streaming service. The web app can
+also play a live waterfall, made as you listen: turn on "Live waterfall".
 
 **Live web app: <https://cascade.stephens.page>** (installable PWA).
 Pushes to `main` deploy it via [`.github/workflows/deploy-web.yml`](.github/workflows/deploy-web.yml).
@@ -83,6 +84,8 @@ cascade/
 ├── crates/
 │   ├── cascade-core/      # Rust state machine + reducer + snapshot + timers
 │   ├── cascade-wasm/      # wasm-bindgen wrapper (web)
+│   ├── cascade-sound/     # the live waterfall: makes the sound, no I/O
+│   ├── cascade-sound-wasm/ # cascade-sound for a web AudioWorklet
 │   └── cascade-uniffi/    # UniFFI bridge (Kotlin/Swift) + C ABI (C#)
 ├── apps/
 │   ├── web/               # React + Vite PWA, Web Audio engine
@@ -97,10 +100,11 @@ cascade/
 ## Quick start (web)
 
 ```bash
-# Build WASM bindings (whenever the core changes), then run the dev server
-cd crates/cascade-wasm
-wasm-pack build --target web --out-dir ../../apps/web/src/wasm
-cd ../../apps/web && npm install && npm run dev
+# Build the core and the live waterfall to WASM (whenever either changes),
+# then run the dev server
+cd apps/web && npm install
+npm run wasm
+npm run dev
 ```
 
 ## Building the other platforms
