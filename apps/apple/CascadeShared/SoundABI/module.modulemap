@@ -1,0 +1,4 @@
+module CascadeSoundFFI {
+    header "cascade_sound.h"
+    export *
+}

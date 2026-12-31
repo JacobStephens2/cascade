@@ -105,14 +105,25 @@ final class AppStore {
         for effect in update.effects {
             switch effect {
             case .startPlayback(let gain):
-                audio.start(gain: gain)
-                power.acquire()
-                Task { @MainActor in dispatch(.platformPlaybackStarted) }
+                // Report what really happened: listening time counts only
+                // confirmed sound (ADR 0001).
+                do {
+                    try audio.start(gain: gain)
+                    power.acquire()
+                    Task { @MainActor in dispatch(.platformPlaybackStarted) }
+                } catch {
+                    NSLog("[Cascade] AudioEngine.start failed: \(error)")
+                    power.release()
+                    let message = "Couldn't start the sound: \(error.localizedDescription)"
+                    Task { @MainActor in dispatch(.platformPlaybackError(message: message)) }
+                }
             case .pausePlayback:
                 audio.pause()
                 power.release()
             case .setPlatformVolume(let gain):
                 audio.setVolume(gain: gain)
+            case .setSound(let live, let height, let distance, let rain):
+                audio.setSound(live: live, height: height, distance: distance, rain: rain)
             case .persistSettings(let json):
                 settings.writeSafely(json)
             case .persistListening(let json):
@@ -207,6 +218,7 @@ extension Snapshot {
         volumePercent: 60,
         isMuted: false,
         outputGain: 0.36,
+        sound: SoundSnapshot(live: false, height: 50, distance: 50, rain: 0),
         primaryButtonLabel: "Play",
         timer: TimerSnapshot(
             kind: .off, remainingLabel: "", remainingMs: 0, totalMs: 0, progress: 0,

@@ -21,7 +21,8 @@ apps/apple/
 │   └── build-rust.sh [all|macos|ios]  # cargo cross-compile per Apple triple
 ├── CascadeShared/                     # Compiled into macOS + iOS targets
 │   ├── App/                           # AppStore, CoreBridge, Dto
-│   ├── Audio/AudioEngine.swift        # AVAudioEngine + sample-accurate loop
+│   ├── Audio/                         # AudioEngine (recording loop or live), LiveWaterfall, SoundControlsView
+│   ├── SoundABI/                      # C header + module map for the live waterfall (written by hand)
 │   ├── Persistence/SettingsStore.swift
 │   ├── System/                        # PowerAssertion, AppNapGuard, NowPlayingController
 │   ├── Watch/WatchProtocol.swift      # WCSession Codable types (compiled into all 3 targets)
@@ -90,7 +91,7 @@ For iOS-only iteration on a Mac that's only used to develop iOS:
 | Concern | Owner |
 |---|---|
 | State machine, timer math, settings schema, snapshots | `cascade-core` (Rust, shared) |
-| Audio playback | `AudioEngine` — AVAudioEngine + scheduleBuffer(.loops). Configures `AVAudioSession.playback` on iOS; no-op on macOS. |
+| Audio playback | `AudioEngine` — AVAudioEngine + scheduleBuffer(.loops) for the recording, or an AVAudioSourceNode rendering `cascade-sound` for the live waterfall (off by default). Configures `AVAudioSession.playback` on iOS; no-op on macOS. |
 | Persistence | `Application Support/Cascade/settings.json` (same path both platforms). |
 | Power / wake lock | `PowerAssertion`: `IOPMAssertion` on macOS, `isIdleTimerDisabled` on iOS. |
 | Tick survival | `AppNapGuard`: `ProcessInfo.beginActivity` on macOS; no-op on iOS (UIBackgroundModes: audio handles it). |
@@ -104,6 +105,7 @@ For iOS-only iteration on a Mac that's only used to develop iOS:
 |---|---|
 | A Swift file | ⌘R in Xcode |
 | A Rust file in `cascade-core` / `cascade-uniffi` | `./scripts/build-rust.sh` then ⌘R |
+| `sound_abi` in `cascade-uniffi` | also update `CascadeShared/SoundABI/cascade_sound.h` by hand |
 | `waterfall.ogg` | `./scripts/build-asset.sh` then ⌘R |
 | `project.yml` | `xcodegen generate` then reopen the project |
 

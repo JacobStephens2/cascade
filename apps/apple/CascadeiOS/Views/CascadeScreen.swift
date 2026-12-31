@@ -28,6 +28,7 @@ struct CascadeScreen: View {
                         onChange: { store.dispatch(.setVolume(percent: $0)) },
                         onToggleMute: { store.dispatch(.toggleMute) }
                     )
+                    SoundControlsView()
                     ListeningRow(listening: snapshot.listening) {
                         store.dispatch(.setListeningTracking(enabled: !snapshot.listening.trackingEnabled))
                     }
