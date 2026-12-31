@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import page.stephens.cascade.core.CascadeBridgeHolder
 import page.stephens.cascade.core.Command
 import page.stephens.cascade.core.Snapshot
+import page.stephens.cascade.core.SoundSnapshot
 import page.stephens.cascade.sync.SyncManager
 
 class CascadeViewModel(
@@ -39,6 +40,10 @@ class CascadeViewModel(
     fun togglePlayback() { bridge.dispatch(Command.TogglePlayback) }
     fun setVolume(percent: Int) { bridge.dispatch(Command.SetVolume(percent.coerceIn(0, 100))) }
     fun toggleMute() { bridge.dispatch(Command.ToggleMute) }
+    fun setLiveSound(live: Boolean) { bridge.dispatch(Command.SetLiveSound(live)) }
+    fun setScene(sound: SoundSnapshot) {
+        bridge.dispatch(Command.SetScene(sound.height, sound.distance, sound.rain))
+    }
     fun startSleepTimer(minutes: Int) { bridge.dispatch(Command.StartSleepTimer(minutes)) }
     fun startPomodoro(minutes: Int) { bridge.dispatch(Command.StartPomodoro(minutes)) }
     fun startStopwatch() { bridge.dispatch(Command.StartStopwatch) }
