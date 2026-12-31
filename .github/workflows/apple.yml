@@ -28,7 +28,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # App Store Connect only takes uploads built with the iOS 27 SDK from April
+    # 2027 (ITMS-90725). `macos-latest` still builds with Xcode 26.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
