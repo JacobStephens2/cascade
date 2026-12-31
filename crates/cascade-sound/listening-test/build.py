@@ -1,0 +1,10 @@
+import base64,json,html,sys
+c=json.load(open('content.json')); h=open('index.src.html').read()
+e=lambda s:html.escape(s,quote=False)
+h=h.replace('%NUMS%',''.join(f'<div><b>{e(a)}</b><em>{e(b)}</em><small>{e(d)}</small></div>' for a,b,d in c['nums']))
+h=h.replace('%STATE%',''.join(f'<li><b>{e(a)}</b><span>{e(b)}</span></li>' for a,b in c['state']))
+h=h.replace('%NEED%',''.join(f'<li><b>{e(a)}</b>{e(b)}</li>' for a,b in c['need']))
+h=h.replace('%ROUND%',str(c['round']))
+h=h.replace('%PAIRS%',open('pairs.json').read().strip())
+h=h.replace('%WASM%',base64.b64encode(open('engine.wasm','rb').read()).decode())
+open('index.html','w').write(h); print(len(h))

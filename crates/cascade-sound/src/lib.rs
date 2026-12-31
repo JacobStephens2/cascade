@@ -2,27 +2,36 @@
 //!
 //! [`Waterfall`] fills buffers with stereo sound for as long as it is asked
 //! to. Nothing is recorded and nothing loops: every sample comes from random
-//! numbers shaped by a [`Model`], a small table of numbers describing how a
-//! waterfall's tone and movement behave.
+//! numbers shaped by a [`Model`], a small table of numbers describing how
+//! falling water's tone and movement behave. There are two: [`FALLS`], one
+//! soft and distant fall, and [`WATER`], heavy water in general from close by.
+//! The distance slider moves between them.
 //!
-//! Three layers are summed:
+//! Water is noise whose level never quite holds still, so that is how it is
+//! made:
 //!
-//! * **body** — noise shaped in the frequency domain, one level per band, with
-//!   gains that wander at several speeds (surges, gusts);
-//! * **splashes** — bands of noise whose loudness jumps at random moments and
-//!   dies away, which gives the fast patter a steady hiss lacks;
-//! * **drops** — short ringing tones, used mostly by the rain slider.
+//! * **tone**: noise shaped in the frequency domain on three paths, each with
+//!   bins and windows that suit its part of the range (rumble, middle, top);
+//! * **movement**: every band's level, on each side, wanders at several
+//!   speeds, in patterns that tie neighbouring bands together;
+//! * **droplets**: now and then a single one clicks over the roar;
+//! * **rain**: single drops, near and far, over a bed of distant ones.
 //!
 //! The crate is `no_std`, never allocates and never blocks, so `render` is
 //! safe on a real-time audio thread and on a microcontroller.
 #![cfg_attr(not(test), no_std)]
 
+mod droplets;
 mod fft;
 mod model;
+mod rain;
 mod rng;
 mod synth;
 
-pub use model::{Model, Splash, BANDS, BAND_HZ, FALLS, SPEEDS, SPEED_HZ, SPLASHES};
+pub use model::{
+    Droplet, Model, Movement, Splash, Tone, BANDS, DROPLETS, FALLS, HIGHS, HIGH_STEP, LOWS,
+    LOW_STEP, PATTERNS, SPEEDS, SPEED_HZ, SPLASHES, SPLASH_HZ, WATER,
+};
 pub use synth::Waterfall;
 
 /// The three sliders, each 0.0 to 1.0.
@@ -30,7 +39,8 @@ pub use synth::Waterfall;
 pub struct Scene {
     /// How far the water falls: more rumble and larger surges.
     pub height: f32,
-    /// How far away the listener stands: air and spray soften the top end.
+    /// How far away the listener stands: from open water close by to a soft,
+    /// deep roar.
     pub distance: f32,
     /// How much rain falls around the listener.
     pub rain: f32,

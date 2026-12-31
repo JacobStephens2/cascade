@@ -1,0 +1,235 @@
+use cascade_sound::*;
+
+const CORNERS: [[f32; 3]; 9] = [
+    [0.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 1.0, 1.0],
+    [1.0, 0.0, 0.0],
+    [1.0, 0.0, 1.0],
+    [1.0, 1.0, 0.0],
+    [1.0, 1.0, 1.0],
+    [0.5, 0.5, 0.5],
+];
+
+fn scene([height, distance, rain]: [f32; 3]) -> Scene {
+    Scene {
+        height,
+        distance,
+        rain,
+    }
+}
+
+fn play(w: &mut Waterfall, samples: usize) -> [Vec<f32>; 2] {
+    let (mut l, mut r) = (vec![0.0; samples], vec![0.0; samples]);
+    w.render(&mut l, &mut r);
+    [l, r]
+}
+
+/// Average power per hertz at evenly spaced frequencies, `n` points at a time.
+fn spectrum(x: &[f32], rate: f32, n: usize) -> Vec<f64> {
+    let window: Vec<f64> = (0..n)
+        .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos())
+        .collect();
+    let scale = 2.0 / (rate as f64 * window.iter().map(|w| w * w).sum::<f64>());
+    let mut sum = vec![0.0; n / 2];
+    let mut frames = 0;
+    for start in (0..x.len() - n).step_by(n / 2) {
+        let mut re: Vec<f64> = (0..n).map(|i| x[start + i] as f64 * window[i]).collect();
+        let mut im = vec![0.0; n];
+        fft(&mut re, &mut im);
+        for (k, s) in sum.iter_mut().enumerate() {
+            *s += re[k] * re[k] + im[k] * im[k];
+        }
+        frames += 1;
+    }
+    sum.iter().map(|s| s * scale / frames as f64).collect()
+}
+
+fn fft(re: &mut [f64], im: &mut [f64]) {
+    let n = re.len();
+    if n == 1 {
+        return;
+    }
+    let half = |x: &[f64], odd: usize| x.iter().skip(odd).step_by(2).copied().collect::<Vec<_>>();
+    let (mut ar, mut ai, mut br, mut bi) = (half(re, 0), half(im, 0), half(re, 1), half(im, 1));
+    fft(&mut ar, &mut ai);
+    fft(&mut br, &mut bi);
+    for k in 0..n / 2 {
+        let (s, c) = (-std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
+        let (tr, ti) = (br[k] * c - bi[k] * s, br[k] * s + bi[k] * c);
+        (re[k], im[k]) = (ar[k] + tr, ai[k] + ti);
+        (re[k + n / 2], im[k + n / 2]) = (ar[k] - tr, ai[k] - ti);
+    }
+}
+
+fn a_weight(hz: f64) -> f64 {
+    let f = hz * hz;
+    let a = 12194f64.powi(2) * f * f
+        / ((f + 20.6f64.powi(2))
+            * ((f + 107.7f64.powi(2)) * (f + 737.9f64.powi(2))).sqrt()
+            * (f + 12194f64.powi(2)));
+    a * a * 1.5849
+}
+
+/// Loudness in decibels, weighted as hearing is.
+fn heard(x: &[f32], rate: f32) -> f64 {
+    let n = 4096;
+    let step = rate as f64 / n as f64;
+    let sum: f64 = spectrum(x, rate, n)
+        .iter()
+        .enumerate()
+        .skip(1)
+        .map(|(k, p)| p * step * a_weight(k as f64 * step))
+        .sum();
+    10.0 * sum.log10()
+}
+
+#[test]
+fn every_corner_is_finite_and_never_clips() {
+    for rate in [44_100.0, 48_000.0, 96_000.0] {
+        for c in CORNERS {
+            let mut w = Waterfall::new(rate, 11);
+            w.set_scene(scene(c));
+            for x in play(&mut w, 3 * rate as usize).iter().flatten() {
+                assert!(x.is_finite() && x.abs() <= 1.0, "{c:?} at {rate}: {x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn corners_keep_a_sensible_loudness() {
+    let loud = |c| {
+        let mut w = Waterfall::new(48_000.0, 3);
+        w.set_scene(scene(c));
+        play(&mut w, 48_000 / 4);
+        heard(&play(&mut w, 48_000 * 6)[0], 48_000.0)
+    };
+    let usual = loud([0.5, 0.5, 0.0]);
+    for c in CORNERS {
+        let off = loud(c) - usual;
+        assert!(off.abs() < 3.0, "{c:?} is {off:.1} dB from the usual");
+    }
+}
+
+#[test]
+fn slices_do_not_change_the_sound() {
+    for rate in [48_000.0, 96_000.0] {
+        let whole = {
+            let mut w = Waterfall::new(rate, 5);
+            w.set_scene(scene([0.5, 0.5, 0.7]));
+            play(&mut w, 20_000)
+        };
+        let mut w = Waterfall::new(rate, 5);
+        w.set_scene(scene([0.5, 0.5, 0.7]));
+        let (mut at, mut size) = (0, 1);
+        while at < 20_000 {
+            let n = size.min(20_000 - at);
+            let part = play(&mut w, n);
+            assert_eq!(part[0], whole[0][at..at + n]);
+            assert_eq!(part[1], whole[1][at..at + n]);
+            at += n;
+            size = (size * 7 + 3) % 1009 + 1;
+        }
+        let mut w = Waterfall::new(rate, 5);
+        w.set_scene(scene([0.5, 0.5, 0.7]));
+        let mut mixed = vec![0.0; 40_000];
+        for part in mixed.chunks_mut(1_234) {
+            w.render_interleaved(part);
+        }
+        assert!((0..20_000).all(|i| mixed[2 * i] == whole[0][i] && mixed[2 * i + 1] == whole[1][i]));
+    }
+}
+
+#[test]
+fn a_seed_repeats_and_another_differs() {
+    let sound = |seed| play(&mut Waterfall::new(48_000.0, seed), 9_600);
+    assert_eq!(sound(1), sound(1));
+    let (a, b) = (sound(1), sound(2));
+    let same = a[0].iter().zip(&b[0]).filter(|(a, b)| a == b).count();
+    assert!(same < 100, "{same} samples alike");
+}
+
+#[test]
+fn tone_follows_the_model_at_every_rate() {
+    for (rate, model) in [
+        (44_100.0, FALLS),
+        (48_000.0, FALLS),
+        (48_000.0, WATER),
+        (96_000.0, FALLS),
+    ] {
+        let n = 32_768;
+        let mut w = Waterfall::with_model(rate, 21, model);
+        let sound = play(&mut w, 60 * rate as usize);
+        let sides = sound.map(|x| spectrum(&x, rate, n));
+        for third in 0..=26 {
+            let mid = 31.5 * 2f32.powf(third as f32 / 3.0);
+            let step = rate / n as f32;
+            let bins = (mid * 0.891 / step).ceil() as usize..(mid * 1.122 / step) as usize;
+            let (mut made, mut wanted) = (0.0, 0.0);
+            for k in bins {
+                let tone = model.tone(k as f32 * step);
+                wanted += 10f64.powf(0.1 * tone.left_db as f64);
+                wanted += 10f64.powf(0.1 * tone.right_db as f64);
+                made += sides[0][k] + sides[1][k];
+            }
+            let off = 10.0 * (made / wanted).log10();
+            // The narrow bass bands are still settling after a minute.
+            let allowed = match mid {
+                hz if hz < 60.0 => 1.3,
+                hz if hz < 200.0 => 0.9,
+                _ => 0.5,
+            };
+            assert!(off.abs() < allowed, "{mid} Hz at {rate}: {off:.2} dB");
+        }
+    }
+}
+
+#[test]
+fn distance_runs_from_open_water_to_the_soft_falls() {
+    // Share of the energy between 88 and 177 Hz, and between 0.7 and 2.8 kHz.
+    let shares = |distance| {
+        let mut w = Waterfall::new(48_000.0, 4);
+        w.set_scene(scene([0.5, distance, 0.0]));
+        let power = spectrum(&play(&mut w, 48_000 * 20)[0], 48_000.0, 4096);
+        let sum = |from: f64, to: f64| {
+            let bin = |hz: f64| (hz / 48_000.0 * 4096.0) as usize;
+            power[bin(from)..bin(to)].iter().sum::<f64>()
+        };
+        let all = sum(88.0, 10_500.0);
+        [(88.0, 177.0), (707.0, 2828.0)].map(|(a, b)| 10.0 * (sum(a, b) / all).log10())
+    };
+    let (near, usual, far) = (shares(0.2), shares(0.5), shares(1.0));
+    assert!(near[0] < -12.0 && near[1] > -5.0, "{near:?}");
+    assert!(usual[0] < -12.0 && usual[1] > -5.0, "{usual:?}");
+    assert!(far[0] > -7.0 && far[1] < -5.0, "{far:?}");
+}
+
+#[test]
+fn moving_a_slider_does_not_click() {
+    // Loudest sample-to-sample step in the top of the range, where a click
+    // would stand out, with the sliders still and with them jumping about.
+    let steepest = |moving: bool| {
+        let mut w = Waterfall::new(48_000.0, 8);
+        let mut top: f32 = 0.0;
+        for i in 0..400 {
+            if moving {
+                let v = (i % 5) as f32 / 4.0;
+                w.set_scene(scene([v, 1.0 - v, 0.0]));
+            }
+            let [l, _] = play(&mut w, 480);
+            for x in l.windows(4) {
+                top = top.max((x[3] - 3.0 * x[2] + 3.0 * x[1] - x[0]).abs());
+            }
+        }
+        top
+    };
+    let (still, moving) = (steepest(false), steepest(true));
+    assert!(moving < 1.6 * still, "{moving} against {still}");
+}
+
+#[test]
+fn fits_a_small_machine() {
+    assert!(std::mem::size_of::<Waterfall>() < 200_000);
+}

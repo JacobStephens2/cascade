@@ -1,0 +1,60 @@
+{
+ "round": 2,
+ "nums": [
+  [
+   "48 s → 0.4 s",
+   "from tap to sound",
+   "First visit on a slow phone connection, simulated on a computer."
+  ],
+  [
+   "9 MB → 74 KB",
+   "to download",
+   "The recording, against the engine that replaces it."
+  ],
+  [
+   "277 → 1 MB",
+   "of memory for sound",
+   "Measured in the web app."
+  ]
+ ],
+ "state": [
+  [
+   "Web",
+   "Working behind a switch, with the recording still the default. Not yet tried in Safari."
+  ],
+  [
+   "iPhone and Mac",
+   "Written, and it builds on GitHub’s Mac. Not yet run on a device."
+  ],
+  [
+   "Android",
+   "Written, and it builds. Not yet run on a phone."
+  ],
+  [
+   "Windows",
+   "Written, and it builds. Not yet run on a PC."
+  ],
+  [
+   "The sound",
+   "Second version. Below 3,000 Hz its movement is now very close to the recording. A computer can still tell the two apart by the highest frequencies, so that comes next."
+  ]
+ ],
+ "need": [
+  [
+   "Your ears",
+   "Play it on headphones and take the test. If something gives the made one away, tell me what you heard."
+  ],
+  [
+   "Three waterfall recordings",
+   "Any phone, two minutes each, at three different falls. Keep them out of the public code: I use them only to check the sound against water it has never met."
+  ],
+  [
+   "About 30 listeners",
+   "Share this page and ask each person to do the 20 pairs. Colleagues’ answers can save here; anyone else can copy their result and send it to you."
+  ],
+  [
+   "An iPhone, a Mac, an Android phone and a Windows PC",
+   "One night each, playing for eight hours, once the test builds are ready."
+  ]
+ ]
+}
