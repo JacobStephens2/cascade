@@ -27,7 +27,9 @@ apps/windows/
     ├── Services/
     │   ├── CoreBridge.cs         # [DllImport] over cascade_uniffi.dll
     │   ├── Dto.cs                # System.Text.Json tagged-enum DTOs
-    │   ├── AudioEngine.cs        # MediaPlayer + MediaPlaybackList
+    │   ├── AudioEngine.cs        # one MediaPlayer: looped recording or live waterfall
+    │   ├── LiveSource.cs         # MediaStreamSource fed by the live waterfall
+    │   ├── WaterfallSound.cs     # [DllImport] over the live waterfall in cascade_uniffi.dll
     │   ├── SmtcController.cs     # System Media Transport Controls
     │   ├── TickScheduler.cs      # DispatcherQueueTimer at the core's tickIntervalMs
     │   ├── SettingsStore.cs      # %LOCALAPPDATA%\Cascade\settings.json
@@ -82,7 +84,7 @@ dotnet build Cascade/Cascade.csproj -c Debug /p:Platform=x64
 |---|---|
 | State machine, timer math, settings schema, snapshots | `cascade-core` (Rust, shared) |
 | Rust ↔ C# bridge | hand-rolled C ABI in `cascade-uniffi` (see `crates/cascade-uniffi/src/lib.rs` `c_abi` module). No third-party `uniffi-bindgen-cs` dependency. |
-| Audio playback | `AudioEngine.cs` — `MediaPlayer` + `MediaPlaybackList { AutoRepeatEnabled = true }`. Gapless via the playlist loop, not the raw player. |
+| Audio playback | `AudioEngine.cs` — `MediaPlayer` + `MediaPlaybackList { AutoRepeatEnabled = true }`. Gapless via the playlist loop, not the raw player. "Live waterfall" swaps the source for a `MediaStreamSource` that asks `cascade-sound` for PCM as it plays; same player, so volume and media keys are unchanged. Listening time counts from the player's own Playing state. |
 | Lock-screen / media keys | `SmtcController.cs` — `SystemMediaTransportControls` rides the same `MediaPlayer` instance. |
 | Settings | `%LOCALAPPDATA%\Cascade\settings.json` — same JSON blob the web / Android / macOS clients round-trip. |
 | Power | `PowerController.cs` — `SetThreadExecutionState(CONTINUOUS|SYSTEM_REQUIRED)` during active sessions. |
