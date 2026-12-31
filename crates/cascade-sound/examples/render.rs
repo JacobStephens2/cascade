@@ -1,27 +1,33 @@
 //! Render to raw interleaved f32 on stdout.
-//! `render SECONDS SEED [height distance rain] [--model model.json]`
+//! `render SECONDS SEED [height distance rain] [--model far.json] [--near near.json] [--rate HZ]`
 use cascade_sound::*;
 use std::io::Write;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut model = FALLS;
-    if let Some(i) = args.iter().position(|a| a == "--model") {
-        let j: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&args[i + 1]).unwrap()).unwrap();
-        load(&mut model, &j);
+    let (mut far, mut near) = (FALLS, WATER);
+    let mut rate = 48_000.0f32;
+    for (flag, model) in [("--model", &mut far), ("--near", &mut near)] {
+        if let Some(i) = args.iter().position(|a| a == flag) {
+            let text = std::fs::read_to_string(&args[i + 1]).unwrap();
+            load(model, &serde_json::from_str(&text).unwrap());
+            args.drain(i..i + 2);
+        }
+    }
+    if let Some(i) = args.iter().position(|a| a == "--rate") {
+        rate = args[i + 1].parse().unwrap();
         args.drain(i..i + 2);
     }
     let num = |i: usize, d: f32| args.get(i).map_or(d, |v| v.parse().unwrap());
     let (seconds, seed) = (num(0, 10.0), num(1, 1.0) as u64);
-    let mut w = Waterfall::with_model(48_000.0, seed, model);
+    let mut w = Waterfall::with_models(rate, seed, far, near);
     let s = Scene::DEFAULT;
     w.set_scene(Scene {
         height: num(2, s.height),
         distance: num(3, s.distance),
         rain: num(4, s.rain),
     });
-    let mut left = (seconds * 48_000.0) as usize;
+    let mut left = (seconds * rate) as usize;
     let mut buf = vec![0f32; 48_000];
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     while left > 0 {
@@ -35,34 +41,58 @@ fn main() {
     }
 }
 
-fn fill(to: &mut [f32], j: &serde_json::Value) {
-    if let Some(a) = j.as_array() {
-        for (t, v) in to.iter_mut().zip(a) {
-            *t = v.as_f64().unwrap() as f32;
-        }
-    }
+/// Fill a table from one flat list, row after row.
+fn rows<'a>(rows: impl Iterator<Item = &'a mut [f32]>, j: &serde_json::Value) {
+    let mut from = j
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap() as f32);
+    rows.for_each(|r| r.fill_with(|| from.next().unwrap()));
 }
 
 fn load(m: &mut Model, j: &serde_json::Value) {
-    fill(&mut m.body_db, &j["body_db"]);
-    fill(&mut m.alike, &j["alike"]);
-    fill(&mut m.together, &j["together"]);
-    for s in 0..SPEEDS {
-        fill(&mut m.sway_db[s], &j["sway_db"][s]);
+    for (tones, name) in [(&mut m.low[..], "low"), (&mut m.high[..], "high")] {
+        for (t, v) in tones.iter_mut().zip(j[name].as_array().unwrap().chunks(4)) {
+            let [a, b, c, d] = [0, 1, 2, 3].map(|i| v[i].as_f64().unwrap() as f32);
+            *t = Tone {
+                left_db: a,
+                right_db: b,
+                alike: [c, d],
+            };
+        }
     }
-    if let Some(v) = j["tilt_db"].as_f64() {
-        m.tilt_db = v as f32;
-    }
-    for (i, s) in m.splashes.iter_mut().enumerate() {
-        let mut v = [s.hz, s.width, s.rate, s.decay_ms, s.spread, s.level_db];
-        fill(&mut v, &j["splashes"][i]);
+    rows(
+        m.surge.iter_mut().flatten().map(|r| &mut r[..]),
+        &j["surge"],
+    );
+    rows(m.sway.iter_mut().flatten().map(|r| &mut r[..]), &j["sway"]);
+    for (s, v) in m
+        .splashes
+        .iter_mut()
+        .zip(j["splashes"].as_array().unwrap().chunks(4))
+    {
+        let [rate, decay_ms, spread, share] = [0, 1, 2, 3].map(|i| v[i].as_f64().unwrap() as f32);
         *s = Splash {
-            hz: v[0],
-            width: v[1],
-            rate: v[2],
-            decay_ms: v[3],
-            spread: v[4],
-            level_db: v[5],
+            rate,
+            decay_ms,
+            spread,
+            share,
+        };
+    }
+    for (d, v) in m
+        .droplets
+        .iter_mut()
+        .zip(j["droplets"].as_array().unwrap().chunks(5))
+    {
+        let [hz, rate, cycles, level_db, steep] =
+            [0, 1, 2, 3, 4].map(|i| v[i].as_f64().unwrap() as f32);
+        *d = Droplet {
+            hz,
+            rate,
+            cycles,
+            level_db,
+            steep,
         };
     }
 }

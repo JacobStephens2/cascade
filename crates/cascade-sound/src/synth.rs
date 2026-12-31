@@ -1,186 +1,524 @@
+use crate::droplets::Droplets;
 use crate::fft::{Fft, N};
 use crate::model::*;
+use crate::rain::{self, Rain};
 use crate::rng::Rng;
 use crate::Scene;
-use libm::{cosf, expf, logf, powf, sinf, sqrtf};
+use libm::{cosf, erff, expf, log10f, logf, sinf, sqrtf};
 
-const HOP: usize = N / 4;
+/// Everything advances in steps of this many samples, however the caller
+/// slices its buffers.
+pub(crate) const TICK: usize = 64;
+/// Rates the rumble and the middle are made at. Low, so that bins are narrow
+/// where the ear needs them and frames are few.
+const LOW_RATE: f32 = 1800.0;
+const MID_RATE: f32 = 12_000.0;
 const BINS: usize = N / 2;
-/// Streams per splash band, each at its own place between left and right.
-const STREAMS: usize = 3;
-const DROPS: usize = 24;
+const HOP: usize = N / 4;
+/// The top waits this long for the middle, whose frames are longer.
+const WAIT: usize = 6 * TICK;
+/// Hand-over between rumble and middle, and between middle and top, in hertz.
+const LOW_TO_MID: (f32, f32) = (150.0, 250.0);
+const MID_TO_HIGH: (f32, f32) = (1900.0, 2900.0);
+/// Share of a splash that reaches each next splash band: real ones span an
+/// octave or two.
+const REACH: f32 = 0.4;
+/// Loudest splash, in spreads above the middling one. Without a ceiling a
+/// splash hundreds of times too loud would turn up every few minutes.
+const LOUDEST: f32 = 2.2;
+/// How far from the middle a splash can land, 1 being wholly on one side.
+const PLACES: f32 = 0.5;
+/// Most samples one tick can become once raised to the caller's rate.
+const MAX_UP: usize = 4;
+const UP_TAPS: usize = 24;
 
 #[inline]
-fn db(v: f32) -> f32 {
-    expf(v * 0.115_129_25)
+fn power(v: f32) -> f32 {
+    expf(v * 0.230_258_5)
 }
 
-/// Two-pole resonator used as a band-pass, unit noise gain.
+/// Square root to a tenth of a percent, for processors that lack one.
+#[inline]
+fn root(x: f32) -> f32 {
+    let y = f32::from_bits((x.to_bits() >> 1) + 0x1fbd_1df5);
+    0.5 * (y + x / y)
+}
+
+/// Average of `exp(spread * x)` for normal `x` held to at most [`LOUDEST`].
+fn mean_size(spread: f32) -> f32 {
+    let below = |x: f32| 0.5 * (1.0 + erff(x * core::f32::consts::FRAC_1_SQRT_2));
+    expf(0.5 * spread * spread) * below(LOUDEST - spread)
+        + expf(spread * LOUDEST) * (1.0 - below(LOUDEST))
+}
+
+fn lerp(a: &[f32; BANDS], band: usize, t: f32) -> f32 {
+    a[band] + (a[band + 1] - a[band]) * t
+}
+
+/// 0 below the hand-over, 1 above it, in power.
+fn above((from, to): (f32, f32), hz: f32) -> f32 {
+    let t = ((hz - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// What one frequency bin needs to know.
 #[derive(Clone, Copy, Default)]
-struct Band {
-    a1: f32,
-    a2: f32,
-    g: f32,
-    l: [f32; 2],
-    r: [f32; 2],
+struct Bin {
+    /// Amplitude on each side.
+    gain: [f32; 2],
+    /// Right as a mix of left (in step, a quarter turn out) and its own noise.
+    alike: f32,
+    turned: f32,
+    own: f32,
+    /// Place between band centres: whole part and fraction.
+    band: u32,
+    t: f32,
 }
 
-impl Band {
-    fn tune(&mut self, hz: f32, width: f32, rate: f32) {
-        let hz = hz.min(rate * 0.45);
-        let r = expf(-core::f32::consts::PI * hz * width.max(0.05) / rate);
-        let th = core::f32::consts::TAU * hz / rate;
-        self.a1 = 2.0 * r * cosf(th);
-        self.a2 = -r * r;
-        // Variance of an AR(2) driven by white noise, with a zero pair at DC
-        // and Nyquist (1 - z^-2) that doubles as DC blocking.
-        let (a1, a2) = (self.a1, self.a2);
-        let v0 = (1.0 - a2) / ((1.0 + a2) * ((1.0 - a2) * (1.0 - a2) - a1 * a1));
-        let rho1 = a1 / (1.0 - a2);
-        let rho2 = a1 * rho1 + a2;
-        let var = 2.0 * v0 * (1.0 - rho2);
-        self.g = 1.0 / sqrtf(var.max(1e-9));
+impl Bin {
+    fn place(&mut self, hz: f32) {
+        let at = band_at(hz).min((BANDS - 1) as f32);
+        self.band = (at as u32).min(BANDS as u32 - 2);
+        self.t = at - self.band as f32;
+    }
+
+    /// `water` is the steady sound here and `rain` the power of the rain bed;
+    /// `share` the part of this frequency the path carries, `width` hertz per
+    /// bin.
+    fn tune(&mut self, water: Tone, rain: f32, share: f32, width: f32) {
+        // Overlapping squared windows sum to 1.5, every bin counts twice and
+        // has two parts.
+        let scale = share * width / 6.0;
+        let (l, r) = (power(water.left_db), power(water.right_db));
+        self.gain = [sqrtf(scale * (l + rain)), sqrtf(scale * (r + rain))];
+        // Rain falls all around, unlike on either side.
+        let wet = sqrtf(l * r / ((l + rain) * (r + rain)));
+        self.alike = water.alike[0] * wet;
+        self.turned = water.alike[1] * wet;
+        let sum = self.alike * self.alike + self.turned * self.turned;
+        self.own = sqrtf((1.0 - sum).max(0.0));
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct Stream {
-    env: f32,
-    /// Smoothed envelope, so a splash starts without a click.
-    soft: f32,
-    pan: [f32; 2],
+/// Fill `re`/`im` with one frame of shaped noise: after the transform the
+/// real part is the left side and the imaginary part the right.
+fn noise_frame(
+    bins: &[Bin; BINS],
+    moves: &[[f32; BANDS]; 2],
+    rng: &mut Rng,
+    fft: &Fft,
+    re: &mut [f32; N],
+    im: &mut [f32; N],
+) {
+    re.fill(0.0);
+    im.fill(0.0);
+    for (k, bin) in bins.iter().enumerate().skip(1) {
+        if bin.gain[0] <= 0.0 {
+            continue;
+        }
+        let b = bin.band as usize;
+        let gl = bin.gain[0] * lerp(&moves[0], b, bin.t);
+        let gr = bin.gain[1] * lerp(&moves[1], b, bin.t);
+        let (a, c) = fft.normals(rng.u32());
+        let (e, f) = fft.normals(rng.u32());
+        let (lr, li) = (gl * a, gl * c);
+        let rr = gr * (bin.alike * a - bin.turned * c + bin.own * e);
+        let ri = gr * (bin.alike * c + bin.turned * a + bin.own * f);
+        re[k] = lr - ri;
+        im[k] = li + rr;
+        re[N - k] = lr + ri;
+        im[N - k] = rr - li;
+    }
 }
 
-struct SplashState {
-    band: Band,
-    decay: f32,
-    attack: f32,
-    chance: f32,
-    amp: f32,
-    spread: f32,
-    streams: [Stream; STREAMS],
+/// How loud each band is right now, as an amplitude around 1.
+struct Movement {
+    rng: Rng,
+    /// Where each pattern has got to: shared by the ears, then side to side.
+    drift: [[[f32; PATTERNS]; SPEEDS]; 2],
+    /// The same for each band's own movement.
+    alone: [[[f32; BANDS]; SPEEDS]; 2],
+    /// What each speed comes to at the moment, in nepers of power.
+    sum: [[[f32; BANDS]; SPEEDS]; 2],
+    /// Each splash swells and dies through three smoothing steps, because real
+    /// ones rise about as gently as they fall.
+    splash: [[[f32; 2]; 3]; SPLASHES],
+    steady: [[f32; BANDS]; 2],
+    now: [[f32; BANDS]; 2],
+    turn: usize,
+    // Tuning.
+    keep: [f32; SPEEDS],
+    surge: f32,
+    /// Takes back the power that wandering adds on average.
+    centre: [f32; BANDS],
+    chance: [f32; SPLASHES],
+    fade: [f32; SPLASHES],
+    level: [f32; SPLASHES],
+    spread: [f32; SPLASHES],
+    share: [f32; BANDS],
+    place: [(u32, f32); BANDS],
 }
 
-#[derive(Clone, Copy, Default)]
-struct Drop {
-    left: u32,
-    re: f32,
-    im: f32,
-    c: f32,
-    s: f32,
-    chirp: f32,
-    pan: [f32; 2],
+/// Speeds below this one move once every [`TURNS`] ticks, the rest every other.
+const QUICK: usize = 3;
+const TURNS: usize = 16;
+
+impl Movement {
+    fn new(rng: Rng, tick_hz: f32) -> Self {
+        let mut w = Movement {
+            rng,
+            drift: [[[0.0; PATTERNS]; SPEEDS]; 2],
+            alone: [[[0.0; BANDS]; SPEEDS]; 2],
+            sum: [[[0.0; BANDS]; SPEEDS]; 2],
+            splash: [[[1.0; 2]; 3]; SPLASHES],
+            steady: [[1.0; BANDS]; 2],
+            now: [[1.0; BANDS]; 2],
+            turn: 0,
+            keep: [0.0; SPEEDS],
+            surge: 1.0,
+            centre: [0.0; BANDS],
+            chance: [0.0; SPLASHES],
+            fade: [0.0; SPLASHES],
+            level: [0.0; SPLASHES],
+            spread: [0.0; SPLASHES],
+            share: [0.0; BANDS],
+            place: [(0, 0.0); BANDS],
+        };
+        for (b, p) in w.place.iter_mut().enumerate() {
+            let hz = band_hz(b).clamp(SPLASH_HZ[0], SPLASH_HZ[SPLASHES - 1]);
+            let mut j = 0;
+            while j + 2 < SPLASHES && SPLASH_HZ[j + 1] < hz {
+                j += 1;
+            }
+            let t = logf(hz / SPLASH_HZ[j]) / logf(SPLASH_HZ[j + 1] / SPLASH_HZ[j]);
+            *p = (j as u32, t.clamp(0.0, 1.0));
+        }
+        for s in 0..SPEEDS {
+            let ticks = if s < QUICK { TURNS } else { 2 } as f32;
+            w.keep[s] = expf(-ticks * core::f32::consts::TAU * SPEED_HZ[s] / tick_hz);
+        }
+        // Start mid-flow.
+        for side in 0..2 {
+            for s in 0..SPEEDS {
+                for v in w.drift[side][s].iter_mut().chain(&mut w.alone[side][s]) {
+                    *v = w.rng.normal();
+                }
+            }
+        }
+        w
+    }
+
+    /// `surge` scales the wandering, `patter` the share of splashes; `brook`
+    /// adds the splashes of shallow water.
+    fn tune(&mut self, m: &Model, tick_hz: f32, surge: f32, patter: f32, brook: f32) {
+        self.surge = surge;
+        for b in 0..BANDS {
+            let both = [&m.surge, &m.sway];
+            self.centre[b] = both
+                .iter()
+                .flat_map(|k| *k)
+                .flat_map(|s| s[b])
+                .map(|v| v * v)
+                .sum();
+            let (j, t) = (self.place[b].0 as usize, self.place[b].1);
+            let share = m.splashes[j].share + (m.splashes[j + 1].share - m.splashes[j].share) * t;
+            // Nothing splashes in the rumble.
+            let fade = above((120.0, 260.0), band_hz(b));
+            self.share[b] = ((share * patter + 0.20 * brook) * fade).clamp(0.0, 0.95);
+        }
+        let mut mean = [0.0f32; SPLASHES + 4];
+        for (j, p) in m.splashes.iter().enumerate() {
+            // Shallow water splashes often and gently.
+            self.chance[j] = ((p.rate + 24.0 * brook) / tick_hz).clamp(1e-4, 0.9);
+            // Three steps in a row last about 1.7 times one.
+            self.fade[j] = expf(-1700.0 / (p.decay_ms.max(0.5) * tick_hz));
+            self.spread[j] = p.spread * (1.0 - 0.45 * brook);
+            let spread = self.spread[j];
+            // What arrives from this band, on a side, on average.
+            mean[j + 2] = self.chance[j] * 0.5 * mean_size(spread);
+        }
+        for (j, level) in self.level.iter_mut().enumerate() {
+            // So that every band's splashes average 1.
+            let near = mean[j + 1] + mean[j + 3];
+            let far = mean[j] + mean[j + 4];
+            *level = 1.0 / (mean[j + 2] + REACH * (near + REACH * far));
+        }
+    }
+
+    /// Move one speed of wandering on.
+    fn wander(&mut self, s: usize, m: &Model, fft: &Fft) {
+        let a = self.keep[s];
+        let n = sqrtf(1.0 - a * a);
+        for (side, table) in [&m.surge[s], &m.sway[s]].into_iter().enumerate() {
+            let drift = &mut self.drift[side][s];
+            let alone = &mut self.alone[side][s];
+            for two in drift.chunks_mut(2).chain(alone.chunks_exact_mut(2)) {
+                let (x, y) = fft.normals(self.rng.u32());
+                two[0] = a * two[0] + n * x;
+                if let Some(v) = two.get_mut(1) {
+                    *v = a * *v + n * y;
+                }
+            }
+            for ((sum, row), own) in self.sum[side][s].iter_mut().zip(table).zip(&*alone) {
+                *sum = row[PATTERNS] * own;
+                for (r, d) in row[..PATTERNS].iter().zip(&*drift) {
+                    *sum += r * d;
+                }
+            }
+        }
+    }
+
+    fn step(&mut self, m: &Model, fft: &Fft) {
+        // Even the fastest wandering is slow against a tick.
+        self.turn = (self.turn + 1) % TURNS;
+        if self.turn % 2 == 0 {
+            for s in QUICK..SPEEDS {
+                self.wander(s, m, fft);
+            }
+            let k = self.surge;
+            for b in 0..BANDS {
+                let [both, aside] = [0, 1].map(|i| self.sum[i].iter().map(|s| s[b]).sum::<f32>());
+                // Half the spread off keeps the average power unmoved.
+                let level = k * both - 0.5 * k * k * self.centre[b];
+                self.steady[0][b] = expf((level + k * aside).clamp(-4.0, 3.0));
+                self.steady[1][b] = expf((level - k * aside).clamp(-4.0, 3.0));
+            }
+        } else if self.turn / 4 < QUICK && self.turn % 4 == 1 {
+            self.wander(self.turn / 4, m, fft);
+        }
+        let mut hits = [[0.0f32; 2]; SPLASHES + 4];
+        for j in 0..SPLASHES {
+            let word = self.rng.u32();
+            if ((word >> 8) as f32) < self.chance[j] * 16_777_216.0 {
+                // Size and place come from the same word, so that a change of
+                // tuning moves the sound without reshuffling it.
+                let mix = word.wrapping_mul(0x9E37_79B9) ^ word.rotate_left(13);
+                let (size, _) = fft.normals(mix);
+                let place = (mix.wrapping_mul(0x85EB_CA6B) >> 8) as f32 / 16_777_216.0;
+                let size = expf(self.spread[j] * size.min(LOUDEST));
+                let aside = PLACES * (place - 0.5);
+                hits[j + 2] = [size * (0.5 + aside), size * (0.5 - aside)];
+            }
+        }
+        for (j, stages) in self.splash.iter_mut().enumerate() {
+            for side in 0..2 {
+                let h = |k: usize| hits[j + k][side];
+                let sum = h(2) + REACH * (h(1) + h(3) + REACH * (h(0) + h(4)));
+                let mut x = sum * self.level[j];
+                for stage in stages.iter_mut() {
+                    x += self.fade[j] * (stage[side] - x);
+                    stage[side] = x;
+                }
+            }
+        }
+        for (side, now) in self.now.iter_mut().enumerate() {
+            for b in 0..BANDS {
+                let (j, t) = (self.place[b].0 as usize, self.place[b].1);
+                let burst = self.splash[j][2][side] * (1.0 - t) + self.splash[j + 1][2][side] * t;
+                now[b] = root((1.0 - self.share[b]) * self.steady[side][b] + self.share[b] * burst);
+            }
+        }
+    }
+}
+
+/// Noise made at a low rate and drawn through a smooth curve to the output
+/// rate.
+struct Slow {
+    rate: f32,
+    bins: [Bin; BINS],
+    sum: [[f32; N]; 2],
+    at: usize,
+    /// Four neighbouring points on each side, the curve through them, and the
+    /// place on it.
+    near: [[f32; 4]; 2],
+    curve: [[f32; 4]; 2],
+    phase: f32,
+}
+
+/// Power to add at `hz` to undo the droop of the curve through points at `rate`.
+fn lift(rate: f32, hz: f32) -> f32 {
+    let x = core::f32::consts::PI * hz / rate;
+    let droop = sinf(x) / x;
+    let four = droop * droop * droop * droop;
+    1.0 / (four * four)
+}
+
+impl Slow {
+    fn new(rate: f32) -> Self {
+        let mut bins = [Bin::default(); BINS];
+        for (k, b) in bins.iter_mut().enumerate() {
+            b.place(k as f32 * rate / N as f32);
+        }
+        Slow {
+            rate,
+            bins,
+            sum: [[0.0; N]; 2],
+            at: HOP,
+            near: [[0.0; 4]; 2],
+            curve: [[0.0; 4]; 2],
+            phase: 0.0,
+        }
+    }
+
+    fn frame(&mut self, moves: &[[f32; BANDS]; 2], rng: &mut Rng, fft: &Fft) {
+        let (mut re, mut im) = ([0.0; N], [0.0; N]);
+        noise_frame(&self.bins, moves, rng, fft, &mut re, &mut im);
+        fft.inverse(&mut re, &mut im);
+        for (sum, from) in self.sum.iter_mut().zip([&re, &im]) {
+            sum.copy_within(HOP.., 0);
+            sum[N - HOP..].fill(0.0);
+            fft.add_windowed(from, sum);
+        }
+        self.at = 0;
+    }
+
+    fn add(
+        &mut self,
+        step: f32,
+        moves: &[[f32; BANDS]; 2],
+        rng: &mut Rng,
+        fft: &Fft,
+        block: &mut [[f32; TICK]; 2],
+    ) {
+        let [left, right] = block;
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            self.phase += step;
+            while self.phase >= 1.0 {
+                self.phase -= 1.0;
+                if self.at >= HOP {
+                    self.frame(moves, rng, fft);
+                }
+                for side in 0..2 {
+                    let near = &mut self.near[side];
+                    *near = [near[1], near[2], near[3], self.sum[side][self.at]];
+                    // Cubic B-spline: smooth enough that nothing is heard at
+                    // multiples of the low rate.
+                    let [a, b, c, d] = *near;
+                    self.curve[side] = [
+                        (a + 4.0 * b + c) / 6.0,
+                        0.5 * (c - a),
+                        0.5 * (a + c) - b,
+                        (d - a) / 6.0 + 0.5 * (b - c),
+                    ];
+                }
+                self.at += 1;
+            }
+            let t = self.phase;
+            let [a, b] = &self.curve;
+            *l += a[0] + t * (a[1] + t * (a[2] + t * a[3]));
+            *r += b[0] + t * (b[1] + t * (b[2] + t * b[3]));
+        }
+    }
+}
+
+/// Doubles the sample rate.
+#[derive(Clone, Copy)]
+struct Double {
+    past: [[f32; UP_TAPS]; 2],
+}
+
+impl Double {
+    fn push(&mut self, side: usize, taps: &[f32; UP_TAPS], x: f32) -> [f32; 2] {
+        let past = &mut self.past[side];
+        past.copy_within(1.., 0);
+        past[UP_TAPS - 1] = x;
+        let between = past.iter().zip(taps).map(|(a, b)| a * b).sum();
+        [past[UP_TAPS / 2 - 1], between]
+    }
 }
 
 /// An endless waterfall. See the crate documentation.
 pub struct Waterfall {
+    /// Rate the sound is made at; the caller's rate is `up` times this.
     rate: f32,
+    up: usize,
     rng: Rng,
+    /// The fall from afar, from close by, and as it is heard now.
+    far: Model,
+    near: Model,
     model: Model,
     scene: Scene,
     fft: Fft,
-    re: [f32; N],
-    im: [f32; N],
-    window: [f32; N],
-    out: [[f32; N]; 2],
-    ready: usize,
+    movement: Movement,
+    low: Slow,
+    mid: Slow,
+    high: [Bin; BINS],
+    /// Overlapping frames of the top; the first tick of it is finished.
+    sum: [[f32; WAIT + N]; 2],
+    rain: Rain,
+    droplets: Droplets,
+    double: [Double; 2],
+    taps: [f32; UP_TAPS],
+    out: [[f32; TICK * MAX_UP]; 2],
+    /// Samples of `out` already handed over.
     pos: usize,
-    /// Body gain per bin before wandering, and how alike the sides are.
-    bin_gain: [f32; BINS],
-    bin_same: [f32; BINS],
-    /// Where each bin sits between band centres: index + fraction.
-    bin_band: [f32; BINS],
-    sway: [[f32; BANDS]; SPEEDS],
-    sway_all: [f32; SPEEDS],
-    splashes: [SplashState; SPLASHES],
-    drops: [Drop; DROPS],
-    drop_chance: f32,
-    drop_amp: f32,
-    tilt: [f32; 2],
 }
 
 impl Waterfall {
     /// The waterfall Cascade ships, at `rate` samples a second. The same seed
     /// gives the same sound; pass something different each time.
     pub fn new(rate: f32, seed: u64) -> Self {
-        Self::with_model(rate, seed, FALLS)
+        Self::with_models(rate, seed, FALLS, WATER)
     }
 
+    /// One model at every distance.
     pub fn with_model(rate: f32, seed: u64, model: Model) -> Self {
+        Self::with_models(rate, seed, model, model)
+    }
+
+    /// The distance slider moves from the `near` model to the `far` one.
+    pub fn with_models(rate: f32, seed: u64, far: Model, near: Model) -> Self {
         let rate = if rate.is_finite() {
             rate.clamp(8_000.0, 192_000.0)
         } else {
             48_000.0
         };
+        // Nothing above 22 kHz can be heard, so high rates are made at a half
+        // or a quarter and raised.
+        let up = match rate {
+            r if r > 100_000.0 => 4,
+            r if r > 50_000.0 => 2,
+            _ => 1,
+        };
+        let rate = rate / up as f32;
         let mut w = Waterfall {
             rate,
+            up,
             rng: Rng::new(seed),
-            model,
+            far,
+            near,
+            model: far,
             scene: Scene::DEFAULT,
             fft: Fft::new(),
-            re: [0.0; N],
-            im: [0.0; N],
-            window: [0.0; N],
-            out: [[0.0; N]; 2],
-            ready: 0,
+            movement: Movement::new(Rng::new(seed ^ 0x6d6f_7665), rate / TICK as f32),
+            low: Slow::new(LOW_RATE),
+            mid: Slow::new(MID_RATE),
+            high: [Bin::default(); BINS],
+            sum: [[0.0; WAIT + N]; 2],
+            rain: Rain::new(Rng::new(seed ^ 0x7261_696e), rate),
+            droplets: Droplets::new(Rng::new(seed ^ 0x6472_6f70), rate, &far),
+            double: [Double {
+                past: [[0.0; UP_TAPS]; 2],
+            }; 2],
+            taps: [0.0; UP_TAPS],
+            out: [[0.0; TICK * MAX_UP]; 2],
             pos: 0,
-            bin_gain: [0.0; BINS],
-            bin_same: [0.0; BINS],
-            bin_band: [0.0; BINS],
-            sway: [[0.0; BANDS]; SPEEDS],
-            sway_all: [0.0; SPEEDS],
-            splashes: core::array::from_fn(|_| SplashState {
-                band: Band::default(),
-                decay: 0.0,
-                attack: 0.0,
-                chance: 0.0,
-                amp: 0.0,
-                spread: 0.0,
-                streams: core::array::from_fn(|i| {
-                    // Left, middle, right; equal power.
-                    let a = core::f32::consts::FRAC_PI_2 * (0.12 + 0.38 * i as f32);
-                    Stream {
-                        env: 0.0,
-                        soft: 0.0,
-                        pan: [cosf(a), sinf(a)],
-                    }
-                }),
-            }),
-            drops: [Drop::default(); DROPS],
-            drop_chance: 0.0,
-            drop_amp: 0.0,
-            tilt: [1.0; 2],
         };
-        for i in 0..N {
-            // Sine window: with fresh noise in every frame, its square sums to 2.
-            w.window[i] = sinf(core::f32::consts::PI * (i as f32 + 0.5) / N as f32);
+        for (k, b) in w.high.iter_mut().enumerate() {
+            b.place(k as f32 * rate / N as f32);
         }
-        for k in 0..BINS {
-            let hz = (k as f32 * rate / N as f32).max(1.0);
-            let mut b = 0;
-            while b + 2 < BANDS && BAND_HZ[b + 1] < hz {
-                b += 1;
-            }
-            let t = logf(hz / BAND_HZ[b]) / logf(BAND_HZ[b + 1] / BAND_HZ[b]);
-            w.bin_band[k] = b as f32 + t.clamp(0.0, 1.0 - 1e-4);
-        }
-        for s in 0..SPEEDS {
-            w.sway_all[s] = w.rng.normal();
-            for b in 0..BANDS {
-                w.sway[s][b] = w.rng.normal();
-            }
+        for (i, t) in w.taps.iter_mut().enumerate() {
+            let x = i as f32 - (UP_TAPS as f32 / 2.0 - 0.5);
+            let window = cosf(core::f32::consts::PI * x / (UP_TAPS as f32 + 1.0));
+            let x = core::f32::consts::PI * x;
+            *t = sinf(x) / x * window * window;
         }
         w.retune();
-        // Start mid-flow: fill the overlap and let the splashes settle.
-        for _ in 0..4 {
-            w.frame();
+        // Start mid-flow: fill the overlap, the rumble and the splashes.
+        for _ in 0..(0.4 * rate) as usize / TICK {
+            w.make_tick();
         }
-        w.pos = 0;
-        let mut sink = [[0.0f32; 64]; 2];
-        for _ in 0..(rate as usize / 640) {
-            let [l, r] = &mut sink;
-            w.splash(l, r);
-        }
+        w.pos = TICK * w.up;
         w
     }
 
@@ -198,196 +536,147 @@ impl Waterfall {
     }
 
     fn retune(&mut self) {
-        let m = &self.model;
         let Scene {
             height,
             distance,
-            rain,
+            rain: wet,
         } = self.scene;
         let (h, d) = (2.0 * height - 1.0, 2.0 * distance - 1.0);
+        self.model = self
+            .far
+            .towards(&self.near, above((0.0, 0.6), 1.0 - distance));
+        let m = &self.model;
         // Decibels a scene adds at a frequency.
         let shape = |hz: f32| {
             let oct = logf(hz / 700.0) * core::f32::consts::LOG2_E;
-            let low = -oct.min(0.0);
+            let low = (-oct).clamp(0.0, 3.5);
             let high = oct.max(0.0);
-            h * (1.8 * low - 0.8 * high) - d * (1.6 * high + 0.25 * low)
+            h * (1.3 * low - 0.7 * high)
         };
-        let per_bin = sqrtf(self.rate / N as f32) * 0.5;
+        // A little beyond the last band, to count the top as well.
+        let (mut before, mut after) = (0.0, 0.0);
+        for hz in (0..BANDS + 3).map(band_hz) {
+            let middle = |m: &Model| {
+                let tone = m.tone(hz);
+                0.5 * (power(tone.left_db) + power(tone.right_db))
+            };
+            let water = middle(m) * power(shape(hz));
+            let far = power(rain::bed_db(hz, wet));
+            // Bands are about this wide.
+            let heard = (hz + 229.0) * loudness(hz);
+            before += heard * middle(&self.far);
+            after += heard * (water + (1.0 + rain::DROPS_TO_BED) * far);
+        }
+        // Hold the loudness steady, a little louder near and quieter far.
+        let trim = 10.0 * log10f(before / after) + 0.8 * h - 1.2 * d + 0.5 * wet;
+        let tune = |bin: &mut Bin, hz: f32, share: f32, width: f32| {
+            if share < 1e-6 {
+                return;
+            }
+            let mut water = m.tone(hz);
+            let more = shape(hz) + trim;
+            water.left_db += more;
+            water.right_db += more;
+            bin.tune(water, power(rain::bed_db(hz, wet) + trim), share, width);
+        };
         for k in 1..BINS {
-            let hz = k as f32 * self.rate / N as f32;
-            let p = self.bin_band[k];
-            let (b, t) = (p as usize, p - (p as usize) as f32);
-            let mix = |a: &[f32; BANDS]| a[b] + (a[b + 1] - a[b]) * t;
-            let fall = if hz < 20.0 { -(20.0 - hz) * 1.5 } else { 0.0 };
-            let rain_db = 10.0 * libm::log10f(1.0 + 0.0 * rain);
-            self.bin_gain[k] = db(mix(&m.body_db) + shape(hz) + fall + rain_db) * per_bin;
-            self.bin_same[k] = mix(&m.alike).clamp(0.0, 0.999);
+            let width = LOW_RATE / N as f32;
+            let hz = k as f32 * width;
+            let sub = (hz / 18.0).min(1.0);
+            let share = (1.0 - above(LOW_TO_MID, hz)) * lift(LOW_RATE, hz) * sub * sub;
+            tune(&mut self.low.bins[k], hz, share, width);
+
+            let width = MID_RATE / N as f32;
+            let hz = k as f32 * width;
+            let share = above(LOW_TO_MID, hz) * (1.0 - above(MID_TO_HIGH, hz));
+            tune(&mut self.mid.bins[k], hz, share * lift(MID_RATE, hz), width);
+
+            let width = self.rate / N as f32;
+            let hz = k as f32 * width;
+            tune(&mut self.high[k], hz, above(MID_TO_HIGH, hz), width);
         }
-        self.bin_gain[0] = 0.0;
-        for (s, p) in self.splashes.iter_mut().zip(&m.splashes) {
-            s.band.tune(p.hz, p.width, self.rate);
-            let near = db(-6.0 * d);
-            s.decay = expf(-1000.0 / (p.decay_ms.max(0.2) * self.rate));
-            s.attack = 1.0 - expf(-1000.0 / ((p.decay_ms * 0.12).clamp(0.1, 3.0) * self.rate));
-            s.chance = p.rate / self.rate;
-            s.spread = p.spread;
-            // Mean square of shot noise through the decay, so `level_db`
-            // stays the level whatever the rate, decay and spread.
-            let ms = s.chance * expf(2.0 * p.spread * p.spread) / (1.0 - s.decay * s.decay);
-            let mean = s.chance * expf(0.5 * p.spread * p.spread) / (1.0 - s.decay);
-            let total = (ms + mean * mean) * STREAMS as f32 * 0.5;
-            s.amp = db(p.level_db + shape(p.hz)) * near / sqrtf(total.max(1e-12));
-        }
-        self.drop_chance = rain * rain * 220.0 / self.rate;
-        self.drop_amp = 0.02 * sqrtf(rain) * db(-3.0 * d);
-        self.tilt = [db(0.5 * m.tilt_db), db(-0.5 * m.tilt_db)];
+        // Low water close by is a brook.
+        let brook = (1.0 - 2.0 * height).max(0.0) * (1.0 - distance);
+        // A taller fall surges more; standing right by it, splashes tell.
+        let close = 1.0 - above((0.0, 0.45), distance);
+        let tick_hz = self.rate / TICK as f32;
+        self.movement
+            .tune(m, tick_hz, 1.0 + 0.6 * h, 1.0 + 0.35 * close, brook);
+        self.rain.tune(wet, brook, trim - 2.0 * d);
+        self.droplets.tune(m, |hz| shape(hz) + trim + 3.0 * close);
     }
 
-    /// Add one frame of body noise to the overlap buffer.
-    fn frame(&mut self) {
-        let frame_hz = self.rate / HOP as f32;
-        let mut gain_db = [0.0f32; BANDS];
-        let surge = 0.6 + 0.8 * self.scene.height;
-        for s in 0..SPEEDS {
-            let a = expf(-core::f32::consts::TAU * SPEED_HZ[s] / frame_hz);
-            let n = sqrtf(1.0 - a * a);
-            self.sway_all[s] = a * self.sway_all[s] + n * self.rng.normal();
-            let share = self.model.together[s].clamp(0.0, 1.0);
-            let own = sqrtf(1.0 - share);
-            let all = sqrtf(share) * self.sway_all[s];
-            for b in 0..BANDS {
-                let v = a * self.sway[s][b] + n * self.rng.normal();
-                self.sway[s][b] = v;
-                gain_db[b] += surge * self.model.sway_db[s][b] * (own * v + all);
+    /// Make the next [`TICK`] samples (times `up`) in `out`.
+    fn make_tick(&mut self) {
+        self.movement.step(&self.model, &self.fft);
+        let moves = &self.movement.now;
+        let (mut re, mut im) = ([0.0; N], [0.0; N]);
+        noise_frame(
+            &self.high,
+            moves,
+            &mut self.rng,
+            &self.fft,
+            &mut re,
+            &mut im,
+        );
+        self.fft.inverse(&mut re, &mut im);
+        let mut block = [[0.0f32; TICK]; 2];
+        for (side, from) in [&re, &im].into_iter().enumerate() {
+            let sum = &mut self.sum[side];
+            sum.copy_within(TICK.., 0);
+            sum[WAIT + N - TICK..].fill(0.0);
+            // Held back so that a splash reaches the middle and the top at
+            // the same moment.
+            self.fft.add_windowed(from, &mut sum[WAIT..]);
+            block[side].copy_from_slice(&sum[..TICK]);
+        }
+        for path in [&mut self.low, &mut self.mid] {
+            let step = path.rate / self.rate;
+            path.add(step, moves, &mut self.rng, &self.fft, &mut block);
+        }
+        self.rain.add(&mut block);
+        self.droplets.add(&mut block);
+        for (side, from) in block.iter().enumerate() {
+            let out = &mut self.out[side];
+            for (i, x) in from.iter().enumerate() {
+                let x = *x;
+                match self.up {
+                    1 => out[i] = x,
+                    2 => {
+                        let two = self.double[0].push(side, &self.taps, x);
+                        out[2 * i..2 * i + 2].copy_from_slice(&two);
+                    }
+                    _ => {
+                        let [a, b] = self.double[0].push(side, &self.taps, x);
+                        let a = self.double[1].push(side, &self.taps, a);
+                        let b = self.double[1].push(side, &self.taps, b);
+                        out[4 * i..4 * i + 4].copy_from_slice(&[a[0], a[1], b[0], b[1]]);
+                    }
+                }
             }
-        }
-        let mut gain = [0.0f32; BANDS];
-        for b in 0..BANDS {
-            gain[b] = db(gain_db[b].clamp(-18.0, 12.0));
-        }
-        self.re[0] = 0.0;
-        self.im[0] = 0.0;
-        self.re[BINS] = 0.0;
-        self.im[BINS] = 0.0;
-        // Left goes in the real output and right in the imaginary one, so one
-        // transform makes both sides.
-        for k in 1..BINS {
-            let p = self.bin_band[k];
-            let (b, t) = (p as usize, p - (p as usize) as f32);
-            let g = self.bin_gain[k] * (gain[b] + (gain[b + 1] - gain[b]) * t);
-            let same = self.bin_same[k];
-            let (c, o) = (sqrtf(same), sqrtf(1.0 - same));
-            let r = &mut self.rng;
-            let (cr, ci) = (r.normal() * c, r.normal() * c);
-            let (lr, li) = (cr + o * r.normal(), ci + o * r.normal());
-            let (rr, ri) = (cr + o * r.normal(), ci + o * r.normal());
-            self.re[k] = g * (lr - ri);
-            self.im[k] = g * (li + rr);
-            self.re[N - k] = g * (lr + ri);
-            self.im[N - k] = g * (rr - li);
-        }
-        self.fft.inverse(&mut self.re, &mut self.im);
-        let scale = 1.0 / sqrtf(N as f32) / sqrtf(2.0);
-        for ch in 0..2 {
-            self.out[ch].copy_within(HOP.., 0);
-            self.out[ch][N - HOP..].fill(0.0);
-        }
-        for i in 0..N {
-            let w = self.window[i] * scale;
-            self.out[0][i] += self.re[i] * w;
-            self.out[1][i] += self.im[i] * w;
+            for x in out[..TICK * self.up].iter_mut() {
+                *x = soft_limit(*x);
+            }
         }
         self.pos = 0;
-        self.ready = HOP;
-    }
-
-    fn splash(&mut self, left: &mut [f32], right: &mut [f32]) {
-        for s in self.splashes.iter_mut() {
-            if s.amp < 1e-7 {
-                continue;
-            }
-            let g = s.band.g * s.amp;
-            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                let (mut xl, mut xr) = (0.0, 0.0);
-                for st in s.streams.iter_mut() {
-                    st.env *= s.decay;
-                    if self.rng.unit() < s.chance {
-                        st.env += expf(s.spread * self.rng.normal());
-                    }
-                    st.soft += s.attack * (st.env - st.soft);
-                    let x = self.rng.flat() * st.soft;
-                    xl += x * st.pan[0];
-                    xr += x * st.pan[1];
-                }
-                let b = &mut s.band;
-                let yl = xl + b.a1 * b.l[0] + b.a2 * b.l[1];
-                let yr = xr + b.a1 * b.r[0] + b.a2 * b.r[1];
-                *l += g * (yl - b.l[1]);
-                *r += g * (yr - b.r[1]);
-                b.l = [yl, b.l[0]];
-                b.r = [yr, b.r[0]];
-            }
-        }
-    }
-
-    fn rain(&mut self, left: &mut [f32], right: &mut [f32]) {
-        if self.drop_chance <= 0.0 && self.drops.iter().all(|d| d.left == 0) {
-            return;
-        }
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            if self.rng.unit() < self.drop_chance {
-                if let Some(d) = self.drops.iter_mut().find(|d| d.left == 0) {
-                    let hz = 900.0 * powf(8.0, self.rng.unit());
-                    let ms = 1.5 + 9.0 * self.rng.unit() * (2000.0 / hz).min(1.5);
-                    let life = ms * 0.001 * self.rate;
-                    let fall = expf(-1.0 / life);
-                    let w = core::f32::consts::TAU * hz / self.rate;
-                    let a = self.drop_amp * expf(0.9 * self.rng.normal());
-                    let p = 0.1 + 1.37 * self.rng.unit();
-                    *d = Drop {
-                        left: (life * 6.0) as u32,
-                        re: 0.0,
-                        im: a,
-                        c: fall * cosf(w),
-                        s: fall * sinf(w),
-                        chirp: 0.0,
-                        pan: [cosf(p), sinf(p)],
-                    };
-                }
-            }
-            for d in self.drops.iter_mut().filter(|d| d.left > 0) {
-                d.left -= 1;
-                let re = d.re * d.c + d.im * d.s;
-                d.im = d.im * d.c - d.re * d.s;
-                d.re = re;
-                *l += re * d.pan[0];
-                *r += re * d.pan[1];
-                let _ = d.chirp;
-            }
-        }
     }
 
     /// Fill both buffers with the next stretch of sound. If the lengths
     /// differ, only the shorter length is written.
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
-        let (left, right) = (&mut left[..n], &mut right[..n]);
         let mut at = 0;
         while at < n {
-            if self.pos >= self.ready {
-                self.frame();
+            let ready = TICK * self.up;
+            if self.pos >= ready {
+                self.make_tick();
             }
-            let take = (n - at).min(self.ready - self.pos);
-            left[at..at + take].copy_from_slice(&self.out[0][self.pos..self.pos + take]);
-            right[at..at + take].copy_from_slice(&self.out[1][self.pos..self.pos + take]);
+            let take = (n - at).min(ready - self.pos);
+            let from = self.pos..self.pos + take;
+            left[at..at + take].copy_from_slice(&self.out[0][from.clone()]);
+            right[at..at + take].copy_from_slice(&self.out[1][from]);
             self.pos += take;
             at += take;
-        }
-        self.splash(left, right);
-        self.rain(left, right);
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            *l = soft_limit(*l * self.tilt[0]);
-            *r = soft_limit(*r * self.tilt[1]);
         }
     }
 
@@ -403,6 +692,13 @@ impl Waterfall {
             }
         }
     }
+}
+
+/// A-weighting, as a power: how much a frequency counts towards loudness.
+fn loudness(hz: f32) -> f32 {
+    let f = hz * hz;
+    let a = f * 148_693_636.0 / ((f + 424.36) * (f + 148_693_636.0));
+    a * a * (f / (f + 11_599.29)) * (f / (f + 544_496.4)) * 1.584_9
 }
 
 /// Unchanged up to 0.7, then eased so that nothing passes 1.0.
