@@ -41,7 +41,7 @@ class FakeContext extends EventTarget {
   currentTime = 0;
   destination = new FakeNode();
   audioWorklet: { addModule(): Promise<void> } | undefined = {
-    addModule: async () => {},
+    addModule: async () => void installed++,
   };
   constructor() {
     super();
@@ -63,6 +63,7 @@ class FakeContext extends EventTarget {
     return new FakeLoop();
   }
   async decodeAudioData() {
+    decoded++;
     return {};
   }
 }
@@ -92,6 +93,8 @@ let context: FakeContext | null;
 let loops: FakeLoop[];
 let worklets: FakeWorkletNode[];
 let fetched: string[];
+let decoded: number;
+let installed: number;
 let hasWorklet: boolean;
 let workletBreaks: boolean;
 let workletSilent: boolean;
@@ -129,6 +132,8 @@ beforeEach(() => {
   loops = [];
   worklets = [];
   fetched = [];
+  decoded = 0;
+  installed = 0;
   hasWorklet = true;
   workletBreaks = false;
   workletSilent = false;
@@ -209,6 +214,45 @@ test("nothing is reported started while autoplay rules hold the sound back", asy
   allow();
   await settle();
   assert.deepEqual(seen, ["started"]);
+});
+
+test("the recording is decoded while autoplay rules hold it back", async () => {
+  mayPlay = false;
+  const { engine, seen } = makeEngine();
+  engine.start(0.4);
+  await settle();
+  assert.equal(decoded, 1);
+  assert.equal(loops.length, 0);
+  assert.deepEqual(seen, []);
+  allow();
+  await settle();
+  assert.equal(loops[0].running, true);
+  assert.equal(decoded, 1);
+});
+
+test("reaching for the switch readies live and leaves the recording alone", async () => {
+  const { engine, seen } = makeEngine();
+  engine.start(0.4);
+  await settle();
+  engine.expectLive();
+  engine.expectLive();
+  await settle();
+  assert.equal(installed, 1);
+  assert.equal(worklets.length, 0);
+  assert.equal(loops[0].running, true);
+  engine.setSound(live);
+  await settle();
+  assert.equal(installed, 1);
+  assert.deepEqual(seen, ["started", "started"]);
+});
+
+test("reaching for the switch while stopped starts nothing", async () => {
+  const { engine, seen } = makeEngine();
+  engine.expectLive();
+  await settle();
+  assert.equal(context!.state, "suspended");
+  assert.equal(worklets.length, 0);
+  assert.deepEqual(seen, []);
 });
 
 test("a pause while loading wins: no sound, nothing reported", async () => {

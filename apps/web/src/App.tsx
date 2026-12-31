@@ -11,7 +11,8 @@ import { WaterfallBackdrop } from "./components/WaterfallBackdrop";
 import { useSync } from "./sync/useSync";
 
 export function App() {
-  const { ready, snapshot, loadError, liveWorks, dispatch } = useCascade();
+  const { ready, snapshot, loadError, liveWorks, expectLive, dispatch } =
+    useCascade();
   const sync = useSync(snapshot, dispatch);
   const [showCustomTimer, setShowCustomTimer] = useState(false);
 
@@ -93,6 +94,7 @@ export function App() {
         <SoundControls
           sound={snapshot.sound}
           liveWorks={liveWorks}
+          onNearLive={expectLive}
           onToggleLive={(live) => dispatch({ type: "setLiveSound", live })}
           onScene={(scene) => dispatch({ type: "setScene", ...scene })}
         />

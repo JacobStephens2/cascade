@@ -5,6 +5,8 @@ type Scene = Omit<SoundSnapshot, "live">;
 interface SoundControlsProps {
   sound: SoundSnapshot;
   liveWorks: boolean;
+  /** A pointer or the focus has reached the switch. */
+  onNearLive: () => void;
   onToggleLive: (live: boolean) => void;
   onScene: (scene: Scene) => void;
 }
@@ -19,13 +21,18 @@ const SLIDERS: { key: keyof Scene; label: string }[] = [
 export function SoundControls({
   sound,
   liveWorks,
+  onNearLive,
   onToggleLive,
   onScene,
 }: SoundControlsProps) {
   const { live, ...scene } = sound;
   return (
     <section className="sound-controls" aria-label="Sound">
-      <label className="sound-controls__switch">
+      <label
+        className="sound-controls__switch"
+        onPointerEnter={onNearLive}
+        onFocus={onNearLive}
+      >
         <span>
           <span className="sound-controls__name">Live waterfall</span>
           <span className="sound-controls__hint" id="live-hint">

@@ -67,6 +67,18 @@ export class WebAudioEngine {
     this.live.load().catch(() => {});
   }
 
+  /** The live waterfall may be chosen any moment now: do the slow part. */
+  expectLive(): void {
+    if (this.useLive || !this.liveWorks) return;
+    void (async () => {
+      try {
+        await this.live.install(this.open().ctx);
+      } catch {
+        // Shows, and is retried, if it is chosen.
+      }
+    })();
+  }
+
   /** Make the chosen sound ready ahead of the tap. */
   prepare(): void {
     if (this.playing) return;
@@ -183,9 +195,13 @@ export class WebAudioEngine {
       try {
         const { ctx, master } = this.open();
         running ??= this.running(ctx);
-        if (source === this.recording) void this.recording.keep().catch(() => {});
+        // Ready by the time autoplay rules let the context run.
+        if (source === this.recording) this.recording.load(ctx).catch(() => {});
         await running;
-        if (overtaken()) return;
+        if (overtaken()) {
+          this.tidy(source);
+          return;
+        }
         const gain = await source.start(ctx, master);
         if (overtaken()) {
           // Paused meanwhile: a loop that never sounded must not wait around.

@@ -47,6 +47,8 @@ interface UseCascadeResult {
   /** False once the live waterfall was asked for and couldn't run here, so the
    * recording plays in its place. */
   liveWorks: boolean;
+  /** Call when the live waterfall looks about to be chosen. */
+  expectLive: () => void;
   /** Dispatches one command. Its request effects are carried like any
    * dispatch's; `keepalive` lets them outlive a closing page. */
   dispatch: (command: Command, options?: DispatchOptions) => void;
@@ -201,6 +203,8 @@ export function useCascade(): UseCascadeResult {
     [dispatchInternal],
   );
 
+  const expectLive = useCallback(() => audioRef.current?.expectLive(), []);
+
   // Tick loop. The core decides the cadence (`tickIntervalMs`, 0 = parked);
   // the shell only owns the clock. Restarts only when the interval changes.
   const interval = snapshot?.tickIntervalMs ?? 0;
@@ -318,5 +322,5 @@ export function useCascade(): UseCascadeResult {
     };
   }, [ready]);
 
-  return { ready, snapshot, loadError, liveWorks, dispatch };
+  return { ready, snapshot, loadError, liveWorks, expectLive, dispatch };
 }

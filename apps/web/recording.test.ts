@@ -30,6 +30,7 @@ beforeEach(() => {
         return {
           match: async (url: string) => store.get(url)?.clone(),
           put: async (url: string, r: Response) => void store.set(url, r),
+          delete: async (url: string) => store.delete(url),
         };
       },
     },
@@ -65,6 +66,21 @@ test("a cancelled download saves nothing, and a later one still works", async ()
   await recording.keep();
   await tasks();
   assert.equal(store.size, 1);
+});
+
+test("a damaged offline copy is fetched again on the next Play", async () => {
+  store.set(URL_, new Response(new Uint8Array(3)));
+  const picky = {
+    ...ctx,
+    decodeAudioData: async (bytes: ArrayBuffer) => {
+      if (bytes.byteLength < 1000) throw new Error("cannot decode");
+      return {};
+    },
+  } as unknown as AudioContext;
+  const recording = new Recording(URL_);
+  await assert.rejects(recording.start(picky, {} as AudioNode), /cannot decode/);
+  await recording.start(picky, {} as AudioNode);
+  assert.equal(fetches, 1);
 });
 
 test("it plays, online, where nothing can be stored", async () => {

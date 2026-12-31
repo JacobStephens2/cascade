@@ -57,15 +57,21 @@ export class LiveWaterfall {
     return response.arrayBuffer();
   }
 
-  /** Get a node ready in `ctx`, routed to `out` but silent. */
-  async prepare(ctx: AudioContext, out: AudioNode): Promise<void> {
+  /** Bring the code into `ctx`: the slow part of `prepare`. */
+  async install(ctx: AudioContext): Promise<void> {
     if (!ctx.audioWorklet) throw new Error("AudioWorklet is not available");
-    const wasm = await this.load();
+    await this.load();
     this.module ??= this.addModule(ctx).catch((err) => {
       this.module = null;
       throw err;
     });
     await this.module;
+  }
+
+  /** Get a node ready in `ctx`, routed to `out` but silent. */
+  async prepare(ctx: AudioContext, out: AudioNode): Promise<void> {
+    await this.install(ctx);
+    const wasm = await this.load();
     if (this.node) return;
 
     const node = new AudioWorkletNode(ctx, "cascade-waterfall", {

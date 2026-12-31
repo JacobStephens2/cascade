@@ -44,13 +44,18 @@ export class Recording {
     this.download = null;
   }
 
-  /** Resolves once the loop is running in `ctx`, which must be running. */
-  async start(ctx: AudioContext, out: AudioNode): Promise<GainNode> {
+  /** Decode the file, which takes seconds on a phone. `ctx` need not run. */
+  load(ctx: AudioContext): Promise<AudioBuffer> {
     this.buffer ??= this.decode(ctx).catch((err) => {
       this.buffer = null; // Try again next time.
       throw err;
     });
-    const buffer = await this.buffer;
+    return this.buffer;
+  }
+
+  /** Resolves once the loop is running in `ctx`, which must be running. */
+  async start(ctx: AudioContext, out: AudioNode): Promise<GainNode> {
+    const buffer = await this.load(ctx);
     if (this.source && this.gain) return this.gain;
 
     this.gain = ctx.createGain();
@@ -89,8 +94,22 @@ export class Recording {
       if (!this.wanted) throw new Error("the recording is no longer wanted");
       bytes = await (saved ? saved.arrayBuffer() : this.fetchBytes());
     }
-    // decodeAudioData takes the bytes away, so nothing holds them after this.
-    return ctx.decodeAudioData(bytes);
+    try {
+      // This takes the bytes away, so nothing holds them afterwards.
+      return await ctx.decodeAudioData(bytes);
+    } catch (err) {
+      // A damaged copy would fail every Play from now on. Fetch a new one.
+      await this.forget();
+      throw err;
+    }
+  }
+
+  private async forget(): Promise<void> {
+    try {
+      await (await caches.open(RECORDING_CACHE)).delete(this.url);
+    } catch {
+      // No storage, so no copy.
+    }
   }
 
   private async saved(): Promise<Response | undefined> {
