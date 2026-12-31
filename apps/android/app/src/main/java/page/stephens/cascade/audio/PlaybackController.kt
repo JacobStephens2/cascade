@@ -127,8 +127,9 @@ class PlaybackController(
                 }
                 Effect.PausePlayback -> c.pause()
                 is Effect.SetPlatformVolume -> c.volume = effect.gain
-                // Persists are written by CascadeBridgeHolder; sync and account
-                // requests are carried by SyncManager.
+                // Persists are written and the sound is held by
+                // CascadeBridgeHolder; sync and account requests are carried by
+                // SyncManager.
                 else -> {}
             }
         }

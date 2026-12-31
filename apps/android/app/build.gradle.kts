@@ -98,6 +98,8 @@ dependencies {
     // UniFFI bindings rely on JNA at runtime.
     implementation("net.java.dev.jna:jna:5.15.0@aar")
 
+    testImplementation("junit:junit:4.13.2")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
@@ -139,8 +141,10 @@ val cargoBuildAndroid by tasks.registering(Exec::class) {
 
     inputs.dir(File(rustRoot, "crates/cascade-uniffi/src"))
     inputs.dir(File(rustRoot, "crates/cascade-core/src"))
+    inputs.dir(File(rustRoot, "crates/cascade-sound/src"))
     inputs.file(File(rustRoot, "crates/cascade-uniffi/Cargo.toml"))
     inputs.file(File(rustRoot, "crates/cascade-core/Cargo.toml"))
+    inputs.file(File(rustRoot, "crates/cascade-sound/Cargo.toml"))
     inputs.file(File(rustRoot, "Cargo.lock"))
     outputs.dir(rustJniLibsDir)
 }
