@@ -21,6 +21,9 @@ echo "→ wasm-pack build"
 wasm-pack build crates/cascade-wasm --target web \
     --out-dir ../../apps/web/src/wasm --release
 
+echo "→ live waterfall build"
+crates/cascade-sound-wasm/build-web.sh
+
 echo "→ vite build"
 cd apps/web
 npm install --silent

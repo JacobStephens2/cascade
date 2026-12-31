@@ -188,6 +188,8 @@ export class WebAudioEngine {
         if (overtaken()) return;
         const gain = await source.start(ctx, master);
         if (overtaken()) {
+          // Paused meanwhile: a loop that never sounded must not wait around.
+          if (!this.playing && !this.current) this.recording.stop();
           this.tidy(source);
           return;
         }
