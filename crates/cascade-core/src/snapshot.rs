@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::listening::format_listening_total;
+use crate::sound::Sound;
 use crate::state::{State, DEFAULT_VOLUME_PERCENT};
 use crate::timer::{
     clamp_minutes, format_remaining, TimerKind, TimerPreset, DEFAULT_TIMER_MINUTES,
@@ -127,6 +128,8 @@ pub struct Snapshot {
     /// while muted, otherwise the curve applied to `volume_percent`. Shells
     /// show `volume_percent`/`is_muted` and play `output_gain`.
     pub output_gain: f32,
+    /// Recording or live waterfall, and the live one's sliders.
+    pub sound: Sound,
     pub primary_button_label: String,
     pub timer: TimerSnapshot,
     pub timer_options: TimerOptions,
@@ -210,6 +213,7 @@ impl Snapshot {
             volume_percent: state.volume_percent.unwrap_or(DEFAULT_VOLUME_PERCENT),
             is_muted: state.muted,
             output_gain: state.output_gain(),
+            sound: state.sound,
             primary_button_label: if state.intent.is_playing() {
                 "Pause".to_string()
             } else {

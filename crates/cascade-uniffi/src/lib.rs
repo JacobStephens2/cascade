@@ -180,6 +180,95 @@ mod c_abi {
     }
 }
 
+// ---------------------------------------------------------------------------
+// C ABI for the live waterfall, used by every native shell.
+//
+// Sound is made on the platform's audio thread, so this skips UniFFI and its
+// allocations: `cascade_sound_render` neither allocates nor locks. The caller
+// keeps one handle to one thread at a time; `cascade_sound_set_scene` is the
+// exception and may be called from any thread while another renders.
+// ---------------------------------------------------------------------------
+
+mod sound_abi {
+    use cascade_sound::{Scene, Waterfall};
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    pub struct SoundHandle {
+        waterfall: Waterfall,
+        /// The sliders as last set, as `f32` bits; read before each render.
+        scene: [AtomicU32; 3],
+    }
+
+    /// A new waterfall at `sample_rate`. The same seed gives the same sound,
+    /// so pass something different each time.
+    #[no_mangle]
+    pub extern "C" fn cascade_sound_new(sample_rate: f32, seed: u64) -> *mut SoundHandle {
+        let s = Scene::DEFAULT;
+        Box::into_raw(Box::new(SoundHandle {
+            waterfall: Waterfall::new(sample_rate, seed),
+            scene: [s.height, s.distance, s.rain].map(|v| AtomicU32::new(v.to_bits())),
+        }))
+    }
+
+    /// Set the sliders, each 0.0–1.0.
+    ///
+    /// # Safety
+    /// `handle` must come from `cascade_sound_new` and not have been freed.
+    #[no_mangle]
+    pub unsafe extern "C" fn cascade_sound_set_scene(
+        handle: *const SoundHandle,
+        height: f32,
+        distance: f32,
+        rain: f32,
+    ) {
+        if handle.is_null() {
+            return;
+        }
+        // Only the atomics are touched, never the whole struct, because the
+        // audio thread may hold the rest.
+        let scene = &*std::ptr::addr_of!((*handle).scene);
+        for (slot, v) in scene.iter().zip([height, distance, rain]) {
+            slot.store(v.to_bits(), Relaxed);
+        }
+    }
+
+    /// Write the next `frames` frames to `out`: left and right in turn, so
+    /// `out` must hold `2 * frames` floats.
+    ///
+    /// # Safety
+    /// `handle` must be live and rendered by one thread at a time; `out` must
+    /// be valid for writing `2 * frames` floats.
+    #[no_mangle]
+    pub unsafe extern "C" fn cascade_sound_render(
+        handle: *mut SoundHandle,
+        out: *mut f32,
+        frames: usize,
+    ) {
+        if handle.is_null() || out.is_null() {
+            return;
+        }
+        let scene = &*std::ptr::addr_of!((*handle).scene);
+        let [height, distance, rain] = [0, 1, 2].map(|i| f32::from_bits(scene[i].load(Relaxed)));
+        let waterfall = &mut *std::ptr::addr_of_mut!((*handle).waterfall);
+        waterfall.set_scene(Scene {
+            height,
+            distance,
+            rain,
+        });
+        waterfall.render_interleaved(std::slice::from_raw_parts_mut(out, 2 * frames));
+    }
+
+    /// # Safety
+    /// `handle` must come from `cascade_sound_new`, be freed once, and not be
+    /// rendering.
+    #[no_mangle]
+    pub unsafe extern "C" fn cascade_sound_free(handle: *mut SoundHandle) {
+        if !handle.is_null() {
+            drop(Box::from_raw(handle));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +303,20 @@ mod tests {
             c_abi::cascade_free_string(upd);
 
             c_abi::cascade_free_handle(handle);
+        }
+    }
+
+    #[test]
+    fn sound_abi_renders_stereo() {
+        unsafe {
+            let handle = sound_abi::cascade_sound_new(48_000.0, 7);
+            sound_abi::cascade_sound_set_scene(handle, 0.7, 0.2, 0.5);
+            let mut out = vec![0.0f32; 9_600];
+            sound_abi::cascade_sound_render(handle, out.as_mut_ptr(), 4_800);
+            sound_abi::cascade_sound_free(handle);
+            assert!(out.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
+            assert!(out.iter().step_by(2).any(|v| v.abs() > 0.001));
+            assert!(out.iter().skip(1).step_by(2).any(|v| v.abs() > 0.001));
         }
     }
 }

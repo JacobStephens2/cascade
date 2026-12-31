@@ -26,6 +26,7 @@ fn settings_json(volume_percent: u8, sleep: Option<u32>, pomodoro: Option<u32>) 
         volume_percent,
         default_sleep_minutes: sleep,
         default_pomodoro_minutes: pomodoro,
+        sound: Default::default(),
     })
     .unwrap()
 }

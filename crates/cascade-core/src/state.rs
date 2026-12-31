@@ -12,6 +12,7 @@ use crate::effect::Effect;
 use crate::listening::{ListeningLedger, PersistedListening, Settled, SyncReason};
 use crate::server::{RequestIds, StatusClass};
 use crate::settings::{PersistedSettings, SETTINGS_VERSION};
+use crate::sound::Sound;
 use crate::timer::{clamp_minutes, ActiveTimer, TimerKind, DEFAULT_TIMER_MINUTES};
 
 pub const DEFAULT_VOLUME_PERCENT: u8 = 60;
@@ -44,6 +45,8 @@ pub struct State {
     /// Audio silenced without pausing the session. Transient — never persisted,
     /// and always cleared when playback starts or stops.
     pub muted: bool,
+    /// Recording or live waterfall, and the live one's sliders.
+    pub sound: Sound,
     pub active_timer: Option<ActiveTimer>,
     /// Set on the tick that an active timer hit zero, and cleared only by a
     /// command that changes playback intent or the timer (see
@@ -77,6 +80,7 @@ impl Default for State {
             intent: PlaybackIntent::Paused,
             volume_percent: None,
             muted: false,
+            sound: Sound::default(),
             active_timer: None,
             timer_just_completed: None,
             default_sleep_minutes: Some(DEFAULT_TIMER_MINUTES),
@@ -98,6 +102,7 @@ impl State {
         self.volume_percent = Some(clamp_volume(s.volume_percent));
         self.default_sleep_minutes = s.default_sleep_minutes;
         self.default_pomodoro_minutes = s.default_pomodoro_minutes;
+        self.sound = s.sound.clamped();
     }
 
     pub fn to_settings(&self) -> PersistedSettings {
@@ -106,6 +111,7 @@ impl State {
             volume_percent: self.volume_percent.unwrap_or(DEFAULT_VOLUME_PERCENT),
             default_sleep_minutes: self.default_sleep_minutes,
             default_pomodoro_minutes: self.default_pomodoro_minutes,
+            sound: self.sound,
         }
     }
 
@@ -135,6 +141,26 @@ fn percent_to_gain(percent: u8) -> f32 {
 
 fn clamp_volume(v: u8) -> u8 {
     v.clamp(MIN_VOLUME_PERCENT, MAX_VOLUME_PERCENT)
+}
+
+/// Take a new sound choice, and tell the shell and the store if it differs.
+fn change_sound(state: &mut State, sound: Sound, effects: &mut Vec<Effect>) {
+    let sound = sound.clamped();
+    if sound != state.sound {
+        state.sound = sound;
+        push_sound(state, effects);
+        push_persist(state, effects);
+    }
+}
+
+fn push_sound(state: &State, effects: &mut Vec<Effect>) {
+    let part = |percent: u8| f32::from(percent) / 100.0;
+    effects.push(Effect::SetSound {
+        live: state.sound.live,
+        height: part(state.sound.height),
+        distance: part(state.sound.distance),
+        rain: part(state.sound.rain),
+    });
 }
 
 fn push_persist(state: &State, effects: &mut Vec<Effect>) {
@@ -231,6 +257,8 @@ fn clears_timer_completion(command: &Command) -> bool {
         | Command::CancelTimer => true,
         Command::SetVolume { .. }
         | Command::ToggleMute
+        | Command::SetLiveSound { .. }
+        | Command::SetScene { .. }
         | Command::Tick { .. }
         | Command::PlatformPlaybackStarted
         | Command::PlatformPlaybackPaused
@@ -279,6 +307,29 @@ pub fn reduce(state: &mut State, command: Command, effects: &mut Vec<Effect>) {
             effects.push(Effect::SetPlatformVolume {
                 gain: state.output_gain(),
             });
+        }
+        Command::SetLiveSound { live } => {
+            change_sound(
+                state,
+                Sound {
+                    live,
+                    ..state.sound
+                },
+                effects,
+            );
+        }
+        Command::SetScene {
+            height,
+            distance,
+            rain,
+        } => {
+            let sound = Sound {
+                live: state.sound.live,
+                height,
+                distance,
+                rain,
+            };
+            change_sound(state, sound, effects);
         }
         Command::StartSleepTimer { minutes } => {
             let minutes = clamp_minutes(minutes);
@@ -372,6 +423,11 @@ pub fn reduce(state: &mut State, command: Command, effects: &mut Vec<Effect>) {
                 if settings.version == SETTINGS_VERSION {
                     state.apply_settings(&settings);
                 }
+            }
+            // Shells start out on the recording, so only a different choice
+            // needs saying.
+            if state.sound != Sound::default() {
+                push_sound(state, effects);
             }
             if let Ok(restored) = serde_json::from_str::<PersistedListening>(&listening_json) {
                 if restored.version == crate::listening::LISTENING_VERSION {
@@ -785,5 +841,57 @@ mod tests {
         );
         assert_eq!(s.listening.device_total_ms, 0);
         assert!(s.listening.tracking_enabled);
+    }
+
+    #[test]
+    fn live_sound_is_remembered_and_announced_once() {
+        let mut s = State::default();
+        let on = dispatch(&mut s, Command::SetLiveSound { live: true });
+        assert!(matches!(on[0], Effect::SetSound { live: true, .. }));
+        assert!(matches!(on[1], Effect::PersistSettings { .. }));
+        assert!(dispatch(&mut s, Command::SetLiveSound { live: true }).is_empty());
+
+        let scene = Command::SetScene {
+            height: 80,
+            distance: 20,
+            rain: 255,
+        };
+        let moved = dispatch(&mut s, scene);
+        assert_eq!(
+            moved[0],
+            Effect::SetSound {
+                live: true,
+                height: 0.8,
+                distance: 0.2,
+                rain: 1.0,
+            }
+        );
+        let Effect::PersistSettings { json } = &moved[1] else {
+            panic!("expected the settings to be stored");
+        };
+
+        let mut next = State::default();
+        let restored = dispatch(&mut next, restore_settings(json));
+        assert_eq!(next.sound, s.sound);
+        assert!(restored.contains(&moved[0]));
+    }
+
+    #[test]
+    fn settings_from_before_the_live_waterfall_keep_the_recording() {
+        let mut s = State::default();
+        let old = r#"{"version":1,"volumePercent":40,"defaultSleepMinutes":null,"defaultPomodoroMinutes":null}"#;
+        let effects = dispatch(&mut s, restore_settings(old));
+        assert_eq!(s.volume_percent, Some(40));
+        assert!(!s.sound.live);
+        assert!(!effects.iter().any(|e| matches!(e, Effect::SetSound { .. })));
+    }
+
+    fn restore_settings(json: &str) -> Command {
+        Command::Restore {
+            settings_json: json.into(),
+            listening_json: String::new(),
+            fallback_device_id: "d".into(),
+            account_json: String::new(),
+        }
     }
 }

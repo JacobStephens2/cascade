@@ -1,0 +1,14 @@
+[package]
+name = "cascade-sound"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Makes the waterfall as you listen. No recording, no heap, no operating system."
+
+[dependencies]
+libm = "0.2"
+
+[dev-dependencies]
+serde_json = { workspace = true }

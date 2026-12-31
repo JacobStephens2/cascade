@@ -16,6 +16,7 @@ pub mod listening;
 pub mod server;
 pub mod settings;
 pub mod snapshot;
+pub mod sound;
 pub mod state;
 pub mod timer;
 
@@ -32,6 +33,7 @@ pub use snapshot::{
     AccountSnapshot, ListeningSnapshot, Snapshot, TimerOptions, TimerSnapshot, TimerSnapshotKind,
     PLAYBACK_TICK_INTERVAL_MS, TIMER_TICK_INTERVAL_MS,
 };
+pub use sound::Sound;
 pub use state::{PlaybackIntent, State, TimerMode};
 pub use timer::{TimerPreset, MAX_TIMER_MINUTES, MIN_TIMER_MINUTES};
 

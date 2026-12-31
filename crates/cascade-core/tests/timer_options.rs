@@ -46,6 +46,7 @@ fn settings(sleep: Option<u32>, pomodoro: Option<u32>) -> PersistedSettings {
         volume_percent: 60,
         default_sleep_minutes: sleep,
         default_pomodoro_minutes: pomodoro,
+        sound: Default::default(),
     }
 }
 
