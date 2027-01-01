@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cascade live waterfall</title>
+<meta name="claude:search" content="A waterfall your device makes as you listen, with sliders for height, distance and rain and a moving picture of the falls at dusk. Below it, a blind listening test plays 20 pairs of real and made waterfalls and asks which is real. Also called a white noise generator, ambient sound demo or ABX listening test.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Marcellus&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--deep:#0b1a24;--panel:#12303e;--foam:#f3f7f5;--mist:#a9c3cb;--glow:#ffb08a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--deep);color:var(--foam);font:17px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Marcellus,Georgia,serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(36px,6.4vw,64px)}h2{font-size:clamp(30px,4.4vw,46px)}
+p{margin:0}a{color:var(--glow)}
+.hero{position:relative;height:min(100svh,860px);min-height:600px;display:flex;flex-direction:column;justify-content:space-between;padding:max(28px,3.4vw) max(5vw,18px) 24px;isolation:isolate;background:linear-gradient(#12283a,#c98663)}
+canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#0b1a24b0,#0b1a2400 34%,#0b1a2400 48%,#0b1a24f2 88%,#0b1a24)}
+.hero p{max-width:34ch;margin-top:12px;font-size:19px;text-shadow:0 1px 14px #0b1a24}
+.deck{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px 36px;align-items:center;max-width:980px;width:100%;margin-inline:auto}
+button{font:600 17px/1 Figtree,system-ui,sans-serif;cursor:pointer;color:inherit;border:0}
+:focus-visible{outline:3px solid var(--glow);outline-offset:3px}
+#play{width:104px;height:104px;border-radius:50%;background:var(--foam);color:var(--deep);display:grid;place-items:center}
+#play svg{width:40px;height:40px;fill:currentColor}#play .b,#play[aria-pressed=true] .a{display:none}#play[aria-pressed=true] .b{display:block}
+.sliders{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.sliders label{display:block;font-weight:600}.sliders i{font-style:normal}.sliders span{display:flex;justify-content:space-between;font-size:14px;color:var(--mist)}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:#f3f7f566}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:#f3f7f566}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--glow);margin-top:-10px}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;background:var(--glow)}
+.hero #said{grid-column:1/-1;max-width:none;margin:0;font-size:16px;min-height:26px;color:var(--mist);text-align:center}
+.band{padding:clamp(48px,7vw,96px) max(5vw,18px)}.in{max-width:980px;margin-inline:auto}
+.test{background:var(--panel)}
+.test .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px 56px;align-items:start}
+.test p{margin-top:14px;color:#d3e2e5;max-width:46ch}
+.ab{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.clip{height:150px;border-radius:6px;background:var(--deep);display:grid;place-content:center;gap:12px;justify-items:center;position:relative;overflow:hidden;font-size:16px}
+.clip b{font:400 56px/1 Marcellus,Georgia,serif}.clip[aria-pressed=true]{background:var(--foam);color:var(--deep)}
+.pick{height:54px;border-radius:6px;border:2px solid var(--glow);background:none;color:var(--foam)}.pick:disabled{opacity:.35;cursor:default}
+.pick:not(:disabled):hover{background:var(--glow);color:var(--deep)}
+.dots{display:flex;gap:4px;margin-bottom:14px}.dots i{flex:1;height:5px;border-radius:3px;background:#f3f7f52e}.dots i.d{background:var(--glow)}
+#note{font-size:15px;color:var(--mist);margin-top:12px;min-height:46px;max-width:none}
+.done{grid-column:1/-1;background:var(--deep);border-radius:6px;padding:26px}.done b{display:block;font:400 44px/1.1 Marcellus,Georgia,serif}
+.done button{margin-top:18px;min-height:46px;padding:0 20px;border-radius:6px;background:var(--glow);color:var(--deep)}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:36px}
+.nums b{display:block;font:400 clamp(38px,5.6vw,60px)/1 Marcellus,Georgia,serif;color:var(--glow)}
+.nums em{font-style:normal;display:block;margin-top:10px}.nums small{display:block;color:var(--mist);font-size:15px;margin-top:4px}
+.need{background:var(--glow);color:#2a140a}.need h2{max-width:18ch}
+.need ol{list-style:none;padding:0;margin:30px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 48px}
+.need li b{display:block;font-size:20px;line-height:1.3;margin-bottom:4px}
+.state{list-style:none;padding:0;margin:32px 0 0;border-top:1px solid #f3f7f52e}.state li{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:6px 24px;padding:14px 0;border-bottom:1px solid #f3f7f52e}.state b{font-weight:600}.state span{color:#d3e2e5}
+@media(max-width:760px){.test .in{grid-template-columns:minmax(0,1fr)}.deck{grid-template-columns:minmax(0,1fr);justify-items:center;gap:14px}.sliders{width:100%;gap:14px}.sliders i{font-style:normal}.sliders span{font-size:13px}#play{width:88px;height:88px}.nums,.need ol{grid-template-columns:minmax(0,1fr);gap:26px}.state li{grid-template-columns:minmax(0,1fr)}.hero p{font-size:17px}}
+</style></head><body>
+<header class="hero"><canvas id="falls" aria-hidden="true"></canvas>
+<div><h1>A waterfall that never repeats</h1><p>This isn’t a recording. Your device makes the sound while you listen.</p></div>
+<div class="deck"><button id="play" aria-pressed="false" aria-label="Play the waterfall"><svg class="a" viewBox="0 0 24 24"><path d="M7 3.5v17l14-8.5z"/></svg><svg class="b" viewBox="0 0 24 24"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+<div class="sliders">
+<div><label for="height">Height</label><input id="height" type="range" min="0" max="100" value="50"><span><i>low</i><i>tall</i></span></div>
+<div><label for="distance">Distance</label><input id="distance" type="range" min="0" max="100" value="50"><span><i>close</i><i>far</i></span></div>
+<div><label for="rain">Rain</label><input id="rain" type="range" min="0" max="100" value="0"><span><i>dry</i><i>pouring</i></span></div>
+</div><p id="said" role="status">Headphones show it best.</p></div></header>
+
+<section class="band test"><div class="in"><div><h2>Can you hear which one is real?</h2>
+<p>Each pair has one stretch of Cascade’s recording and one stretch the engine made, at the same loudness. Listen to both, then pick the recording.</p>
+<p>If the two can’t be told apart, people will be right about half the time. The goal is 55% or less from 30 listeners.</p></div>
+<div id="quiz"><div class="dots" id="dots" aria-hidden="true"></div><div class="ab">
+<button class="clip" id="A" aria-pressed="false"><b>A</b><span>Listen</span></button><button class="clip" id="B" aria-pressed="false"><b>B</b><span>Listen</span></button>
+<button class="pick" id="pA" disabled>A is the recording</button><button class="pick" id="pB" disabled>B is the recording</button></div>
+<p id="note" role="status">Pair 1 of 20. Use headphones in a quiet room.</p></div>
+<div class="done" id="all" hidden></div></div></section>
+
+<section class="band"><div class="in"><h2>What changes in the app</h2><div class="nums">%NUMS%</div>
+<ul class="state">%STATE%</ul></div></section>
+
+<section class="band need"><div class="in"><h2>What I need from you</h2><ol>%NEED%</ol></div></section>
+<script>window.ENGINE="%WASM%";window.PAIRS=%PAIRS%;window.ROUND=%ROUND%;</script><script src="sound.js"></script><script src="scene.js"></script>
+<script>{
+const $=(i)=>document.getElementById(i),ids=["height","distance","rain"];
+try{const s=JSON.parse(localStorage.scene||"null");if(s)ids.forEach((k,i)=>{$(k).value=s[i]})}catch{}
+const scene=()=>ids.map((k)=>$(k).value/100);
+Picture.start($("falls"),()=>({scene:scene(),on:Sound.on}));
+const setPlay=(on)=>{$("play").setAttribute("aria-pressed",on);$("play").setAttribute("aria-label",on?"Pause the waterfall":"Play the waterfall")};
+$("play").onclick=async()=>{
+  if(Sound.on){Sound.stop();setPlay(false);$("said").textContent="Paused.";return}
+  Quiz.stop();setPlay(true);
+  try{const ms=await Sound.play(scene());if(!Sound.on)return;
+    $("said").textContent=ms==null?"No sound came out. Check that your device isn’t muted.":`Sound started ${(ms/1000).toFixed(ms<995?2:1)} seconds after your tap.`}
+  catch{Sound.stop();setPlay(false);$("said").textContent="This browser couldn’t start the sound. Try the latest Chrome, Safari or Firefox."}
+};
+ids.forEach((k)=>$(k).oninput=()=>{Sound.scene(scene());try{localStorage.scene=JSON.stringify(ids.map((k)=>$(k).value))}catch{}});
+
+// The blind test. A pair is [clip, clip, which one is the recording].
+const Quiz=(()=>{
+  const order=PAIRS.map((p,i)=>({p,i,flip:Math.random()<.5})).sort(()=>Math.random()-.5),got=[];
+  let at=0,now=null,bufs=null,heard={},ready;
+  const total=order.length,file=(s)=>{const o=order[at];return o.p[(s==="A")===!o.flip?0:1]};
+  const load=async(f)=>{const c=Sound.context(),a=await(await fetch(f)).arrayBuffer();return c.decodeAudioData(a)};
+  const mark=()=>{for(const s of "AB")$(s).setAttribute("aria-pressed",now?.side===s)};
+  function stop(){if(!now)return;const c=Sound.context(),n=now;now=null;n.g.gain.setTargetAtTime(0,c.currentTime,.02);n.s.stop(c.currentTime+.2);mark()}
+  async function hear(side){
+    if(Sound.on){Sound.stop();setPlay(false)}
+    if(now?.side===side)return stop();
+    const c=Sound.context(),pair=at;c.resume();
+    ready??=Promise.all(["A","B"].map((s)=>load(file(s))));
+    $("note").textContent="Loading…";
+    try{bufs=await ready}catch{ready=null;$("note").textContent="That clip didn’t load. Tap it again.";return}
+    if(pair!==at)return;stop();
+    const s=c.createBufferSource(),g=c.createGain();s.buffer=bufs[side==="A"?0:1];s.loop=true;g.gain.value=0;g.gain.setTargetAtTime(1,c.currentTime,.02);
+    s.connect(g).connect(c.destination);s.start();now={s,g,side};mark();heard[side]=1;
+    const both=heard.A&&heard.B;$("pA").disabled=$("pB").disabled=!both;
+    $("note").textContent=both?`Pair ${at+1} of ${total}. Switch as often as you like, then choose.`:`Pair ${at+1} of ${total}. Now the other one.`}
+  function choose(side){
+    const o=order[at],real=(side==="A")===!o.flip?0:1;got.push([o.i,real===o.p[2]?1:0]);
+    stop();at++;heard={};ready=null;$("pA").disabled=$("pB").disabled=true;dots();
+    if(at<total){$("note").textContent=`Pair ${at+1} of ${total}.`;$("A").focus({preventScroll:true})}else finish()}
+  function dots(){$("dots").innerHTML=order.map((_,i)=>`<i class="${i<at?"d":""}"></i>`).join("")}
+  function finish(){
+    const right=got.reduce((n,g)=>n+g[1],0),sum=`Cascade listening test: ${right} of ${total} (${got.map((g)=>g.join("")).join(" ")})`;
+    const b=document.createElement("div");b.className="done";b.innerHTML=`<b>You found the recording ${right} times out of ${total}.</b><p>${right>=total*.75?"You can hear a difference. What gave it away?":right<=total*.6?"About what guessing gives: you couldn’t reliably tell them apart.":"A little better than guessing."}</p><button id="copy">Copy my result</button>`;
+    $("quiz").replaceChildren(b);$("copy").onclick=()=>navigator.clipboard.writeText(sum).then(()=>$("copy").textContent="Copied. Send it to whoever shared this page.",()=>{$("copy").outerHTML="<p></p>";b.lastChild.textContent=sum});
+    Store.save({round:ROUND,right,total,got,when:Date.now()})}
+  dots();for(const s of "AB"){$(s).onclick=()=>hear(s);$("p"+s).onclick=()=>choose(s)}
+  return{stop};
+})();
+
+// Answers are kept with the page where the viewer is allowed to; the copied line is the fallback.
+const Store=(()=>{
+  const ns=(async()=>{const C=window.claude;if(!C?.use)return null;const[d,u]=await Promise.all([C.use("db"),C.use("user")]);const id=u&&await u.id();return d&&id?{d,id}:null})().catch(()=>null);
+  async function tally(){const s=await ns;if(!s)return;try{
+    const rows=(await s.d.collection("listens").get()).docs.map((x)=>x.data()).filter((x)=>x&&x.round===ROUND&&x.total>0&&x.right>=0&&x.right<=x.total);if(!rows.length)return;
+    const k=rows.reduce((a,r)=>a+ +r.right,0),n=rows.reduce((a,r)=>a+ +r.total,0),p=k/n,z=1.96,m=(p+z*z/2/n)/(1+z*z/n),w=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/(1+z*z/n);
+    $("all").hidden=false;$("all").innerHTML="<b></b><p></p>";$("all").firstChild.textContent=`${rows.length} ${rows.length===1?"listener":"listeners"} so far: right ${Math.round(p*100)}% of the time`;
+    $("all").lastChild.textContent=`Likely range ${Math.round((m-w)*100)}% to ${Math.round((m+w)*100)}%. Only you and people who can edit this page see this.`}catch{}}
+  tally();
+  return{async save(r){const s=await ns;if(!s)return;try{const doc=s.d.doc("listens/"+s.id);const old=await doc.get();if(!old.exists||old.data().round!==ROUND)await doc.set(r)}catch{}tally()}};
+})();
+}</script></body></html>

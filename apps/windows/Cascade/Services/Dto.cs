@@ -26,6 +26,8 @@ public static class CascadeJson
 [JsonDerivedType(typeof(TogglePlaybackCommand), "togglePlayback")]
 [JsonDerivedType(typeof(SetVolumeCommand), "setVolume")]
 [JsonDerivedType(typeof(ToggleMuteCommand), "toggleMute")]
+[JsonDerivedType(typeof(SetLiveSoundCommand), "setLiveSound")]
+[JsonDerivedType(typeof(SetSceneCommand), "setScene")]
 [JsonDerivedType(typeof(StartSleepTimerCommand), "startSleepTimer")]
 [JsonDerivedType(typeof(StartPomodoroCommand), "startPomodoro")]
 [JsonDerivedType(typeof(StartStopwatchCommand), "startStopwatch")]
@@ -51,6 +53,10 @@ public sealed record PauseCommand : CascadeCommand;
 public sealed record TogglePlaybackCommand : CascadeCommand;
 public sealed record SetVolumeCommand(int Percent) : CascadeCommand;
 public sealed record ToggleMuteCommand : CascadeCommand;
+// The live waterfall (true) or the recording (false).
+public sealed record SetLiveSoundCommand(bool Live) : CascadeCommand;
+// The live waterfall's sliders, each 0–100.
+public sealed record SetSceneCommand(int Height, int Distance, int Rain) : CascadeCommand;
 public sealed record StartSleepTimerCommand(int Minutes) : CascadeCommand;
 public sealed record StartPomodoroCommand(int Minutes) : CascadeCommand;
 public sealed record StartStopwatchCommand : CascadeCommand;
@@ -116,6 +122,7 @@ internal sealed class SyncReasonConverter : System.Text.Json.Serialization.JsonC
 [JsonDerivedType(typeof(StartPlaybackEffect), "startPlayback")]
 [JsonDerivedType(typeof(PausePlaybackEffect), "pausePlayback")]
 [JsonDerivedType(typeof(SetPlatformVolumeEffect), "setPlatformVolume")]
+[JsonDerivedType(typeof(SetSoundEffect), "setSound")]
 [JsonDerivedType(typeof(PersistSettingsEffect), "persistSettings")]
 [JsonDerivedType(typeof(PersistListeningEffect), "persistListening")]
 [JsonDerivedType(typeof(ServerRequestEffect), "serverRequest")]
@@ -126,6 +133,8 @@ public abstract record CascadeEffect;
 public sealed record StartPlaybackEffect(double Gain) : CascadeEffect;
 public sealed record PausePlaybackEffect : CascadeEffect;
 public sealed record SetPlatformVolumeEffect(double Gain) : CascadeEffect;
+// Use this sound from now on, switching at once if playing. Sliders are 0–1.
+public sealed record SetSoundEffect(bool Live, double Height, double Distance, double Rain) : CascadeEffect;
 public sealed record PersistSettingsEffect(string Json) : CascadeEffect;
 public sealed record PersistListeningEffect(string Json) : CascadeEffect;
 // One request to the sync server, sent exactly as described: Method to the
@@ -204,6 +213,14 @@ public sealed record ListeningSnapshot(
     string TotalLabel
 );
 
+// Which waterfall plays, and the live one's sliders, each 0–100.
+public sealed record SoundSnapshot(
+    bool Live,
+    int Height,
+    int Distance,
+    int Rain
+);
+
 // The account view. Never carries the session token.
 public sealed record AccountSnapshot(
     // Null when signed out.
@@ -224,6 +241,7 @@ public sealed record CascadeSnapshot(
     bool IsMuted,
     // Gain to output right now, 0–1: 0 while muted, else the curve applied.
     double OutputGain,
+    SoundSnapshot Sound,
     string PrimaryButtonLabel,
     TimerSnapshot Timer,
     TimerOptions TimerOptions,

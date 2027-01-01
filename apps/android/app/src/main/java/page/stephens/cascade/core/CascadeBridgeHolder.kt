@@ -49,6 +49,14 @@ class CascadeBridgeHolder(
     private val _requests = Channel<Effect.ServerRequest>(Channel.UNLIMITED)
     val requests: ReceiveChannel<Effect.ServerRequest> = _requests
 
+    /** The sound to make right now, from the last [Effect.SetSound]. A field
+     *  rather than one of [effects], which keeps only the latest batch: the
+     *  playback thread reads it for every buffer, so no change is missed.
+     *  Declared before [boot], which may set it. */
+    @Volatile
+    var sound = Effect.SetSound(live = false, height = 0.5f, distance = 1f, rain = 0f)
+        private set
+
     private val bridge = CascadeBridge()
 
     /** Boot is one step: restore the persisted blobs (empty = none) and the
@@ -89,7 +97,8 @@ class CascadeBridgeHolder(
         }
     }
 
-    /** Run [command] through the core and queue its persist and request effects. */
+    /** Run [command] through the core, queue its persist and request effects
+     *  and take its sound. */
     private fun send(command: Command): Update {
         val commandJson = cascadeJson.encodeToString(Command.serializer(), command)
         val update = cascadeJson.decodeFromString<Update>(bridge.dispatch(commandJson))
@@ -101,6 +110,7 @@ class CascadeBridgeHolder(
                 is Effect.PersistListening -> writes.trySend { settingsStore.writeListening(effect.json) }
                 is Effect.PersistAccount -> writes.trySend { accountStore.write(effect.json) }
                 is Effect.ServerRequest -> _requests.trySend(effect)
+                is Effect.SetSound -> sound = effect
                 else -> {}
             }
         }
@@ -110,12 +120,12 @@ class CascadeBridgeHolder(
     /** Only what the effect handlers act on. [effects] is a StateFlow and keeps
      *  just the latest value, so a dispatch with only persist or request
      *  effects (a tick's push, a sync settle) must not replace a StartPlayback
-     *  before it's applied. Persist effects are written and request effects
-     *  queued in [send]. */
+     *  before it's applied. Persist effects are written, request effects
+     *  queued and the sound taken in [send]. */
     private fun forHandlers(effects: List<Effect>): List<Effect> = effects.filter {
         when (it) {
             is Effect.PersistSettings, is Effect.PersistListening, is Effect.PersistAccount -> false
-            is Effect.ServerRequest -> false
+            is Effect.ServerRequest, is Effect.SetSound -> false
             else -> true
         }
     }

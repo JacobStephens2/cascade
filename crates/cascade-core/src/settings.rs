@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::sound::Sound;
+
 pub const SETTINGS_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -19,4 +21,7 @@ pub struct PersistedSettings {
     /// Last-started pomodoro length in minutes; pre-fills
     /// `timerOptions.customFocusMinutes`.
     pub default_pomodoro_minutes: Option<u32>,
+    /// Absent from blobs written before the live waterfall existed.
+    #[serde(default)]
+    pub sound: Sound,
 }

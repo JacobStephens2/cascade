@@ -8,9 +8,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host",
-    "test": "node --test navigateFallbackDenylist.test.ts signInLink.test.ts authPage.test.ts frontendAccessLog.test.ts",
-    "wasm": "wasm-pack build ../../crates/cascade-wasm --target web --out-dir ../../apps/web/src/wasm --release",
-    "wasm:dev": "wasm-pack build ../../crates/cascade-wasm --target web --out-dir ../../apps/web/src/wasm --dev"
+    "test": "node --test navigateFallbackDenylist.test.ts signInLink.test.ts authPage.test.ts frontendAccessLog.test.ts audioEngine.test.ts equalizer.test.ts recording.test.ts worklet.test.ts",
+    "wasm": "wasm-pack build ../../crates/cascade-wasm --target web --out-dir ../../apps/web/src/wasm --release && npm run wasm:sound",
+    "wasm:dev": "wasm-pack build ../../crates/cascade-wasm --target web --out-dir ../../apps/web/src/wasm --dev && npm run wasm:sound",
+    "wasm:sound": "sh ../../crates/cascade-sound-wasm/build-web.sh"
   },
   "dependencies": {
     "react": "^18.3.1",

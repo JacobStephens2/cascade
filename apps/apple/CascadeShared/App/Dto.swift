@@ -10,6 +10,10 @@ enum Command: Codable {
     case togglePlayback
     case setVolume(percent: Int)
     case toggleMute
+    /// Play the live waterfall (true) or the recording (false).
+    case setLiveSound(live: Bool)
+    /// The live waterfall's sliders, each 0–100.
+    case setScene(height: Int, distance: Int, rain: Int)
     case startSleepTimer(minutes: Int)
     case startPomodoro(minutes: Int)
     case startStopwatch
@@ -39,7 +43,7 @@ enum Command: Codable {
     case serverResponse(id: UInt64, status: UInt16, body: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, percent, minutes, elapsedMs, message, enabled, settingsJson, listeningJson,
+        case type, percent, live, height, distance, rain, minutes, elapsedMs, message, enabled, settingsJson, listeningJson,
              fallbackDeviceId, accountJson, reason,
              newDeviceId, email, platform, input, id, status, body
     }
@@ -54,6 +58,14 @@ enum Command: Codable {
             try c.encode("setVolume", forKey: .type)
             try c.encode(percent, forKey: .percent)
         case .toggleMute: try c.encode("toggleMute", forKey: .type)
+        case .setLiveSound(let live):
+            try c.encode("setLiveSound", forKey: .type)
+            try c.encode(live, forKey: .live)
+        case .setScene(let height, let distance, let rain):
+            try c.encode("setScene", forKey: .type)
+            try c.encode(height, forKey: .height)
+            try c.encode(distance, forKey: .distance)
+            try c.encode(rain, forKey: .rain)
         case .startSleepTimer(let minutes):
             try c.encode("startSleepTimer", forKey: .type)
             try c.encode(minutes, forKey: .minutes)
@@ -117,6 +129,12 @@ enum Command: Codable {
         case "togglePlayback": self = .togglePlayback
         case "setVolume": self = .setVolume(percent: try c.decode(Int.self, forKey: .percent))
         case "toggleMute": self = .toggleMute
+        case "setLiveSound": self = .setLiveSound(live: try c.decode(Bool.self, forKey: .live))
+        case "setScene":
+            self = .setScene(
+                height: try c.decode(Int.self, forKey: .height),
+                distance: try c.decode(Int.self, forKey: .distance),
+                rain: try c.decode(Int.self, forKey: .rain))
         case "startSleepTimer": self = .startSleepTimer(minutes: try c.decode(Int.self, forKey: .minutes))
         case "startPomodoro": self = .startPomodoro(minutes: try c.decode(Int.self, forKey: .minutes))
         case "startStopwatch": self = .startStopwatch
@@ -175,6 +193,9 @@ enum Effect: Decodable {
     case startPlayback(gain: Float)
     case pausePlayback
     case setPlatformVolume(gain: Float)
+    /// Use the live waterfall or the recording from now on; sliders 0–1. If
+    /// playing, switch without a stop in the sound.
+    case setSound(live: Bool, height: Float, distance: Float, rain: Float)
     case persistSettings(json: String)
     case persistListening(json: String)
     /// One request to carry to the sync server and settle with
@@ -184,7 +205,7 @@ enum Effect: Decodable {
     case persistAccount(json: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, gain, json
+        case type, gain, live, height, distance, rain, json
     }
 
     init(from decoder: Decoder) throws {
@@ -197,6 +218,12 @@ enum Effect: Decodable {
             self = .pausePlayback
         case "setPlatformVolume":
             self = .setPlatformVolume(gain: try c.decode(Float.self, forKey: .gain))
+        case "setSound":
+            self = .setSound(
+                live: try c.decode(Bool.self, forKey: .live),
+                height: try c.decode(Float.self, forKey: .height),
+                distance: try c.decode(Float.self, forKey: .distance),
+                rain: try c.decode(Float.self, forKey: .rain))
         case "persistSettings":
             self = .persistSettings(json: try c.decode(String.self, forKey: .json))
         case "persistListening":
@@ -263,6 +290,14 @@ struct TimerOptions: Decodable, Equatable {
     let customSleepMinutes: Int
 }
 
+/// Which waterfall plays, and the live one's sliders (0–100).
+struct SoundSnapshot: Decodable, Equatable {
+    let live: Bool
+    let height: Int
+    let distance: Int
+    let rain: Int
+}
+
 struct ListeningSnapshot: Decodable, Equatable {
     let trackingEnabled: Bool
     let deviceTotalMs: UInt64
@@ -291,6 +326,7 @@ struct Snapshot: Decodable, Equatable {
     let isMuted: Bool
     /// Gain to output right now, 0–1: 0 while muted, else the curve applied.
     let outputGain: Float
+    let sound: SoundSnapshot
     let primaryButtonLabel: String
     let timer: TimerSnapshot
     let timerOptions: TimerOptions

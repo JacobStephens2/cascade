@@ -75,7 +75,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         OTHER_LDFLAGS: "$(inherited) -L$(SRCROOT)/build/rust/macos -lcascade_uniffi"
-        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/CascadeShared/Generated"
+        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/CascadeShared/Generated $(SRCROOT)/CascadeShared/SoundABI"
         FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/build/rust/macos"
     dependencies: []
 
@@ -139,7 +139,7 @@ targets:
         "OTHER_LDFLAGS[sdk=iphonesimulator*]": "$(inherited) -L$(SRCROOT)/build/rust/ios-sim -lcascade_uniffi"
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/build/rust/ios-device"
         "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]": "$(SRCROOT)/build/rust/ios-sim"
-        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/CascadeShared/Generated"
+        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/CascadeShared/Generated $(SRCROOT)/CascadeShared/SoundABI"
       configs:
         Release:
           CODE_SIGN_STYLE: Manual

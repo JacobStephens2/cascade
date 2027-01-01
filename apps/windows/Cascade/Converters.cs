@@ -20,6 +20,9 @@ public static class Converters
 
     public static bool HasText(string? text) => !string.IsNullOrEmpty(text);
 
+    public static string FooterLabel(bool live) =>
+        live ? "CASCADE · LIVE" : "CASCADE · LOOPED";
+
     /// Segoe MDL2 Assets glyph: Mute (E74F) when muted, Volume (E767) otherwise.
     public static string MuteGlyph(bool muted) => muted ? "" : "";
 

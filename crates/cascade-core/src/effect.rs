@@ -22,6 +22,16 @@ pub enum Effect {
     /// Set the shell's output gain (0.0–1.0, mute and curve already applied)
     /// without changing play/pause state.
     SetPlatformVolume { gain: f32 },
+    /// Use this sound from now on: the live waterfall or the recording, and
+    /// the live waterfall's sliders (each 0.0–1.0). A shell starts out on the
+    /// recording. If playing, switch or adjust without a stop in the sound;
+    /// if not, only remember it for the next [`Effect::StartPlayback`].
+    SetSound {
+        live: bool,
+        height: f32,
+        distance: f32,
+        rain: f32,
+    },
     /// Persist the supplied settings JSON. The platform decides where
     /// (localStorage, DataStore, file system, …), and hands it back via
     /// [`crate::Command::Restore`] on the next launch.

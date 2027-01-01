@@ -27,6 +27,14 @@ sealed class Command {
     @Serializable @SerialName("togglePlayback") data object TogglePlayback : Command()
     @Serializable @SerialName("setVolume") data class SetVolume(val percent: Int) : Command()
     @Serializable @SerialName("toggleMute") data object ToggleMute : Command()
+    /** The live waterfall, or the recording. */
+    @Serializable @SerialName("setLiveSound") data class SetLiveSound(val live: Boolean) : Command()
+    /** The live waterfall's sliders, each 0–100. */
+    @Serializable @SerialName("setScene") data class SetScene(
+        val height: Int,
+        val distance: Int,
+        val rain: Int,
+    ) : Command()
     @Serializable @SerialName("startSleepTimer") data class StartSleepTimer(val minutes: Int) : Command()
     @Serializable @SerialName("startPomodoro") data class StartPomodoro(val minutes: Int) : Command()
     @Serializable @SerialName("startStopwatch") data object StartStopwatch : Command()
@@ -81,6 +89,14 @@ sealed class Effect {
     @Serializable @SerialName("startPlayback") data class StartPlayback(val gain: Float) : Effect()
     @Serializable @SerialName("pausePlayback") data object PausePlayback : Effect()
     @Serializable @SerialName("setPlatformVolume") data class SetPlatformVolume(val gain: Float) : Effect()
+    /** Which sound to make from now on, and the live waterfall's sliders, each
+     *  0–1. A shell starts out on the recording. */
+    @Serializable @SerialName("setSound") data class SetSound(
+        val live: Boolean,
+        val height: Float,
+        val distance: Float,
+        val rain: Float,
+    ) : Effect()
     @Serializable @SerialName("persistSettings") data class PersistSettings(val json: String) : Effect()
     @Serializable @SerialName("persistListening") data class PersistListening(val json: String) : Effect()
     /** One request to the sync server: [method] to the base URL plus [path],
@@ -117,6 +133,15 @@ data class TimerSnapshot(
     val isActive: Boolean,
     /** One-line status, e.g. "Playing · 12:34 left". */
     val statusLabel: String,
+)
+
+/** Recording or live waterfall, and the live one's sliders, each 0–100. */
+@Serializable
+data class SoundSnapshot(
+    val live: Boolean,
+    val height: Int,
+    val distance: Int,
+    val rain: Int,
 )
 
 /** A ready-made timer length the core offers. */
@@ -169,6 +194,7 @@ data class Snapshot(
     val isMuted: Boolean,
     /** Gain to output right now, 0–1: 0 while muted, else the curve applied. */
     val outputGain: Float,
+    val sound: SoundSnapshot,
     val primaryButtonLabel: String,
     val timer: TimerSnapshot,
     val timerOptions: TimerOptions,

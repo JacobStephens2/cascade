@@ -23,6 +23,8 @@ struct MainWindowView: View {
                     onToggleMute: { store.dispatch(.toggleMute) }
                 )
                 .padding(.horizontal, 4)
+                SoundControlsView()
+                    .padding(.horizontal, 4)
                 ListeningRow(listening: snapshot.listening) {
                     store.dispatch(.setListeningTracking(enabled: !snapshot.listening.trackingEnabled))
                 }

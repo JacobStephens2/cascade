@@ -36,7 +36,6 @@ export function VolumeSlider({
         max={100}
         step={1}
         value={percent}
-        // The CSS uses --pct to position the filled-track gradient stop.
         style={{ ["--pct" as string]: `${percent}%` }}
         onChange={(e) => onChange(Number(e.target.value))}
       />

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,6 +59,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,6 +73,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import page.stephens.cascade.core.AccountSnapshot
+import page.stephens.cascade.core.SoundSnapshot
 import page.stephens.cascade.core.TimerKind
 import page.stephens.cascade.core.TimerOptions
 import page.stephens.cascade.sync.syncAvailable
@@ -112,6 +119,12 @@ fun CascadeScreen(viewModel: CascadeViewModel) {
                         isMuted = snapshot.isMuted,
                         onChange = viewModel::setVolume,
                         onToggleMute = viewModel::toggleMute,
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    LiveWaterfallControls(
+                        sound = snapshot.sound,
+                        onToggleLive = viewModel::setLiveSound,
+                        onChangeScene = viewModel::setScene,
                     )
                     Spacer(Modifier.height(20.dp))
                     ListeningStats(
@@ -387,17 +400,99 @@ private fun VolumeSlider(
                 color = CascadeColors.Ink,
             )
         }
-        Slider(
-            value = percent.toFloat(),
-            onValueChange = { onChange(it.toInt()) },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(
-                thumbColor = CascadeColors.Ink,
-                activeTrackColor = CascadeColors.Accent,
-                inactiveTrackColor = CascadeColors.PaperStrong,
-            ),
+        PercentSlider(percent = percent, onChange = onChange)
+    }
+}
+
+@Composable
+private fun PercentSlider(percent: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Slider(
+        value = percent.toFloat(),
+        onValueChange = { onChange(it.toInt()) },
+        valueRange = 0f..100f,
+        modifier = modifier,
+        colors = SliderDefaults.colors(
+            thumbColor = CascadeColors.Ink,
+            activeTrackColor = CascadeColors.Accent,
+            inactiveTrackColor = CascadeColors.PaperStrong,
+        ),
+    )
+}
+
+/** Swap the recording for the live waterfall, and shape it. */
+@Composable
+private fun LiveWaterfallControls(
+    sound: SoundSnapshot,
+    onToggleLive: (Boolean) -> Unit,
+    onChangeScene: (SoundSnapshot) -> Unit,
+) {
+    Surface(
+        shape = CardShape,
+        color = CascadeColors.Paper,
+        border = BorderStroke(1.dp, CascadeColors.PaperStrong),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+            // The whole row is one switch, so a screen reader says its name.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = sound.live,
+                        role = Role.Switch,
+                        onValueChange = onToggleLive,
+                    )
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Live waterfall", color = CascadeColors.InkDim, fontSize = 13.sp)
+                Switch(
+                    checked = sound.live,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = CascadeColors.BgDeep,
+                        checkedTrackColor = CascadeColors.Accent,
+                        checkedBorderColor = CascadeColors.Accent,
+                    ),
+                )
+            }
+            AnimatedVisibility(visible = sound.live) {
+                Column(modifier = Modifier.padding(top = 8.dp)) {
+                    SceneSlider("Height", sound.height) { onChangeScene(sound.copy(height = it)) }
+                    SceneSlider("Distance", sound.distance) { onChangeScene(sound.copy(distance = it)) }
+                    SceneSlider("Rain", sound.rain) { onChangeScene(sound.copy(rain = it)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SceneSlider(name: String, percent: Int, onChange: (Int) -> Unit) {
+    // The slider itself speaks the name and value, so the text above it is
+    // hidden from screen readers.
+    Row(
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        SectionLabel(name)
+        Text(
+            text = "$percent%",
+            fontSize = 13.sp,
+            letterSpacing = 0.05.em,
+            color = CascadeColors.Ink,
         )
     }
+    PercentSlider(
+        percent = percent,
+        onChange = onChange,
+        modifier = Modifier.semantics {
+            contentDescription = name
+            stateDescription = "$percent%"
+        },
+    )
 }
 
 @Composable

@@ -266,6 +266,7 @@ body {
 
 .account__row {
   display: flex;
+  max-width: 100%;
   gap: 8px;
   justify-content: center;
   align-items: center;
@@ -527,23 +528,38 @@ body {
   letter-spacing: 0.05em;
 }
 
-.volume-slider input[type="range"] {
+/* Every slider. The input's --pct is where the filled part ends. */
+input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 4px;
+  /* A 4px track inside a band tall enough for a finger. */
+  box-sizing: border-box;
+  height: 28px;
+  padding: 12px 0;
+  margin: -12px 0;
   background: linear-gradient(
-    to right,
-    var(--accent) 0%,
-    var(--accent) var(--pct, 60%),
-    var(--paper) var(--pct, 60%),
-    var(--paper) 100%
-  );
-  border-radius: 999px;
+      to right,
+      var(--accent) 0%,
+      var(--accent) var(--pct, 60%),
+      var(--paper) var(--pct, 60%),
+      var(--paper) 100%
+    )
+    content-box;
+  border-radius: var(--radius-sm);
   outline: none;
 }
 
-.volume-slider input[type="range"]::-webkit-slider-thumb {
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+input[type="range"]:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 18px;
@@ -556,11 +572,11 @@ body {
   transition: transform 0.12s ease;
 }
 
-.volume-slider input[type="range"]::-webkit-slider-thumb:active {
+input[type="range"]::-webkit-slider-thumb:active {
   transform: scale(1.15);
 }
 
-.volume-slider input[type="range"]::-moz-range-thumb {
+input[type="range"]::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -568,6 +584,184 @@ body {
   border: 2px solid var(--accent);
   box-shadow: 0 0 16px var(--accent-glow);
   cursor: pointer;
+}
+
+/* ------------------------------------------------------------------- sound */
+
+.sound-controls {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sound-controls__switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.sound-controls__name,
+.sound-controls__label {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.sound-controls__hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.sound-controls__switch input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid var(--ink-faint);
+  background: var(--paper);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.sound-controls__switch input::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink-dim);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.sound-controls__switch input:checked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sound-controls__switch input:checked::before {
+  transform: translateX(18px);
+  background: var(--accent);
+}
+
+.sound-controls__switch input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.sound-controls__scene {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.sound-controls__slider {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sound-controls__label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.sound-controls__value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  letter-spacing: 0.05em;
+}
+
+/* -------------------------------------------------------------- equalizer */
+
+.equalizer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.equalizer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.equalizer__reset {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ink-faint);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.equalizer__reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.equalizer__reset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.equalizer__bands {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.equalizer__band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.equalizer__value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.equalizer__name {
+  color: var(--ink);
+}
+
+/* The shared slider, stood on end and filled from its middle. */
+.equalizer__band input[type="range"] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 28px;
+  height: 140px;
+  margin: 0;
+  padding: 0 12px;
+  /* Dragging moves the slider, not the page. */
+  touch-action: none;
+  background: linear-gradient(
+      to top,
+      var(--paper-strong) var(--from),
+      var(--accent) var(--from),
+      var(--accent) var(--to),
+      var(--paper-strong) var(--to)
+    )
+    content-box;
 }
 
 /* ------------------------------------------------------------------ timer */

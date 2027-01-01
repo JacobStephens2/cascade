@@ -197,6 +197,26 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Checkbox switches between the live waterfall and the recording;
+    /// as with tracking, the next snapshot pushes the authoritative state back.</summary>
+    private void OnToggleLiveSound(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ToggleLiveSoundCommand.Execute(null);
+    }
+
+    /// <summary>One of the live waterfall's sliders moved. The other two come from
+    /// the snapshot, not from their sliders, which may still be catching up.</summary>
+    private void OnSceneChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (sender is not Slider { IsLoaded: true } slider) return;
+        var value = (int)Math.Round(e.NewValue);
+        var scene = ViewModel.Snapshot.Sound;
+        if (slider == HeightSlider) scene = scene with { Height = value };
+        else if (slider == DistanceSlider) scene = scene with { Distance = value };
+        else scene = scene with { Rain = value };
+        ViewModel.SetScene(scene);
+    }
+
     /// <summary>Show/hide the custom-duration panel behind the "Custom…" chip,
     /// matching the web's progressive disclosure.</summary>
     private void OnToggleCustom(object sender, RoutedEventArgs e)

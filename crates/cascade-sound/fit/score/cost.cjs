@@ -1,0 +1,3 @@
+// CPU per second of sound in wasm: node cost.cjs engine.wasm
+const m=new WebAssembly.Module(require('fs').readFileSync(process.argv[2])),x=new WebAssembly.Instance(m,{}).exports;
+for(const [n,s] of [['plain',[.5,.5,0]],['rain',[.5,.5,1]]]){x.start(48000,1,2);x.scene(...s);const best=[];for(let k=0;k<7;k++){const c=process.cpuUsage();for(let i=0;i<48000*3/128;i++)x.render(128);const d=process.cpuUsage(c);best.push((d.user+d.system)/3000)}best.sort((a,b)=>a-b);console.log(n,best[0].toFixed(1),'ms min',best[3].toFixed(1),'median ms per second of sound; memory',x.memory.buffer.byteLength/1024,'KB')}

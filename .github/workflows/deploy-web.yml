@@ -1,6 +1,6 @@
 name: Deploy web
 
-# Build the PWA (wasm-pack + Vite) and rsync `apps/web/dist` to the droplet
+# Build the PWA (wasm-pack, the live waterfall, Vite) and rsync `apps/web/dist` to the droplet
 # Apache already serves. Every push to main deploys; no approval gate.
 
 on:
@@ -40,6 +40,9 @@ jobs:
         run: |
           wasm-pack build crates/cascade-wasm --target web \
             --out-dir ../../apps/web/src/wasm --release
+
+      - name: Build the live waterfall
+        run: crates/cascade-sound-wasm/build-web.sh
 
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

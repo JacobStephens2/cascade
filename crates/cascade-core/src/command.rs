@@ -27,6 +27,12 @@ pub enum Command {
     /// platform-volume change (output 0 while muted), not a pause — playback
     /// stays live so the timer and background audio session survive.
     ToggleMute,
+    /// Choose the live waterfall (`true`) or the recording (`false`). Takes
+    /// effect at once if playing, and is remembered.
+    SetLiveSound { live: bool },
+    /// Move the live waterfall's sliders, each `0..=100` (larger values are
+    /// clamped). Remembered, and allowed while the recording is playing.
+    SetScene { height: u8, distance: u8, rain: u8 },
 
     /// Start a plain sleep timer that pauses playback after `minutes` minutes.
     /// `minutes` is clamped into 1–1440 (so `0` starts a one-minute timer;

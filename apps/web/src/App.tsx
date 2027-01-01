@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useCascade } from "./core/useCascade";
 import { PlayButton } from "./components/PlayButton";
 import { VolumeSlider } from "./components/VolumeSlider";
+import { SoundControls } from "./components/SoundControls";
+import { EqualizerControls } from "./components/EqualizerControls";
 import { TimerControls } from "./components/TimerControls";
 import { TimerReadout } from "./components/TimerReadout";
 import { ListeningStats } from "./components/ListeningStats";
@@ -10,7 +12,16 @@ import { WaterfallBackdrop } from "./components/WaterfallBackdrop";
 import { useSync } from "./sync/useSync";
 
 export function App() {
-  const { ready, snapshot, loadError, dispatch } = useCascade();
+  const {
+    ready,
+    snapshot,
+    loadError,
+    liveWorks,
+    expectLive,
+    eq,
+    setEq,
+    dispatch,
+  } = useCascade();
   const sync = useSync(snapshot, dispatch);
   const [showCustomTimer, setShowCustomTimer] = useState(false);
 
@@ -89,6 +100,18 @@ export function App() {
           onToggleMute={() => dispatch({ type: "toggleMute" })}
         />
 
+        <SoundControls
+          sound={snapshot.sound}
+          liveWorks={liveWorks}
+          onNearLive={expectLive}
+          onToggleLive={(live) => dispatch({ type: "setLiveSound", live })}
+          onScene={(scene) => dispatch({ type: "setScene", ...scene })}
+        />
+
+        {snapshot.sound.live && liveWorks && (
+          <EqualizerControls gains={eq} onChange={setEq} />
+        )}
+
         <TimerControls
           isActive={snapshot.timer.isActive}
           options={snapshot.timerOptions}
@@ -126,7 +149,9 @@ export function App() {
       </main>
 
       <footer className="cascade-footer">
-        <span>Cascade · looped</span>
+        <span>
+          Cascade · {snapshot.sound.live && liveWorks ? "live" : "looped"}
+        </span>
         <a className="cascade-footer__link" href="/architecture/">Architecture</a>
       </footer>
     </div>

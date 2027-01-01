@@ -21,7 +21,6 @@ export default defineConfig({
     topLevelAwait(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["sounds/waterfall.ogg"],
       manifest: {
         name: "Cascade",
         short_name: "Cascade",
@@ -50,10 +49,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // The waterfall audio file is ~9MB OGG; precache it so the PWA works
-        // offline. Bump the max file size accordingly.
-        maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
-        globPatterns: ["**/*.{js,css,html,wasm,svg,png,ico,ogg}"],
+        // Everything the player needs offline except the 9 MB recording. The
+        // page saves that itself, and only for people who use it: see
+        // src/audio/Recording.ts. The live waterfall is one of these files.
+        globPatterns: ["**/*.{js,css,html,wasm,svg,png,ico}"],
         // Static pages, not SPA routes. Keep the navigation fallback from
         // serving the app shell for them so repeat (service-worker) visitors
         // get the real pages, not the player.

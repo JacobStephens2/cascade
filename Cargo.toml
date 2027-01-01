@@ -4,6 +4,8 @@ members = [
     "crates/cascade-core",
     "crates/cascade-wasm",
     "crates/cascade-uniffi",
+    "crates/cascade-sound",
+    "crates/cascade-sound-wasm",
 ]
 
 [workspace.package]
