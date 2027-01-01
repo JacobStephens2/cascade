@@ -2,6 +2,7 @@
 turning them into a model, and playing a model through the Rust engine."""
 import json
 import os
+import re
 import subprocess
 
 import numpy as np
@@ -301,6 +302,21 @@ def read(path):
         flat = json.load(f)
     shape = dict(low=(-1, 4), high=(-1, 4), splashes=(-1, 4), droplets=(-1, 5))
     return {k: np.array(v, float).reshape(shape.get(k, (SPEEDS, BANDS, PATTERNS + 1))) for k, v in flat.items()}
+
+
+def from_rust(path):
+    """The model in a file that `to_rust` wrote."""
+    with open(path) as f:
+        text = f.read().split("= Model {")[1]
+    model = {}
+    for part in re.split(r"\n    (?=\w+: \[)", text)[1:]:
+        name, body = part.split(":", 1)
+        rows = re.findall(r"\{(.*)\}|^ {12}\[(.*)\]", body, re.M)
+        numbers = [re.findall(r"-?\d+\.?\d*(?:e-?\d+)?", a or b) for a, b in rows]
+        model[name] = np.array(numbers, float)
+        if name in ("surge", "sway"):
+            model[name] = model[name].reshape(SPEEDS, BANDS, PATTERNS + 1)
+    return model
 
 
 def to_rust(model, name, note, path):

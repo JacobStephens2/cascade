@@ -166,6 +166,10 @@ fn tone_follows_the_model_at_every_rate() {
         for third in 0..=26 {
             let mid = 31.5 * 2f32.powf(third as f32 / 3.0);
             let step = rate / n as f32;
+            // The far model ends here, as the recording does.
+            if model.tone(mid).left_db < -120.0 {
+                continue;
+            }
             let bins = (mid * 0.891 / step).ceil() as usize..(mid * 1.122 / step) as usize;
             let (mut made, mut wanted) = (0.0, 0.0);
             for k in bins {
@@ -204,6 +208,41 @@ fn distance_runs_from_open_water_to_the_soft_falls() {
     assert!(near[0] < -4.0 && near[1] > -5.5, "{near:?}");
     assert!(usual[0] < -4.0 && usual[1] > -5.5, "{usual:?}");
     assert!(far[0] > -7.0 && far[1] < -5.0, "{far:?}");
+}
+
+#[test]
+fn the_default_sounds_like_the_recording() {
+    let mut w = Waterfall::new(48_000.0, 6);
+    let [l, r] = play(&mut w, 48_000 * 60);
+    let power = spectrum(&l, 48_000.0, 4096);
+    let sum = |from: f64, to: f64| {
+        let bin = |hz: f64| (hz / 48_000.0 * 4096.0) as usize;
+        power[bin(from)..bin(to)].iter().sum::<f64>()
+    };
+    // The recording's bass, middle and top against its octave around 1 kHz.
+    let level = |from, to| 10.0 * (sum(from, to) / sum(707.0, 1414.0)).log10();
+    for (from, to, recorded) in [
+        (35.0, 88.0, 11.94),
+        (177.0, 354.0, 0.37),
+        (5657.0, 11_314.0, -7.59),
+    ] {
+        let made = level(from, to);
+        assert!((made - recorded).abs() < 0.6, "{from} Hz: {made:.2} dB");
+    }
+    let empty = level(11_500.0, 20_000.0);
+    assert!(empty < -24.0, "past the recording's end: {empty:.1} dB");
+
+    // Nearly the same in both ears at the top, which three differences single
+    // out: 0 is the same, 2 has nothing in common.
+    let top = |x: &[f32]| -> f64 {
+        x.windows(4)
+            .map(|x| (x[3] - 3.0 * x[2] + 3.0 * x[1] - x[0]) as f64)
+            .map(|d| d * d)
+            .sum()
+    };
+    let between: Vec<f32> = l.iter().zip(&r).map(|(l, r)| l - r).collect();
+    let apart = top(&between) / top(&l);
+    assert!(apart < 0.5, "{apart:.2} apart");
 }
 
 #[test]

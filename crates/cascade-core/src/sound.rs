@@ -22,8 +22,9 @@ impl Default for Sound {
     fn default() -> Self {
         Self {
             live: false,
+            // The live waterfall at its closest to the recording.
             height: 50,
-            distance: 50,
+            distance: 100,
             rain: 0,
         }
     }

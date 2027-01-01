@@ -585,8 +585,9 @@ impl Waterfall {
             before += heard * middle(&self.far);
             after += heard * (water + (1.0 + rain::DROPS_TO_BED) * far);
         }
-        // Hold the loudness steady, a little louder near and quieter far.
-        let trim = 10.0 * log10f(before / after) + 0.8 * h - 1.2 * d + 0.5 * wet;
+        // Hold the loudness steady: the recording's own far away, and a little
+        // more near.
+        let trim = 10.0 * log10f(before / after) + 0.8 * h + 1.2 * (1.0 - d) + 0.5 * wet;
         let tune = |bin: &mut Bin, hz: f32, share: f32, width: f32| {
             if share < 1e-6 {
                 return;

@@ -31,7 +31,7 @@ export class LiveWaterfall {
   private module: Promise<void> | null = null;
   private node: AudioWorkletNode | null = null;
   private gain: GainNode | null = null;
-  private scene: Scene = { height: 0.5, distance: 0.5, rain: 0 };
+  private scene: Scene = { height: 0.5, distance: 1, rain: 0 };
   private started = false;
   /** Settles the `start` in progress. */
   private waiting: { resolve(): void; reject(err: Error): void } | null = null;

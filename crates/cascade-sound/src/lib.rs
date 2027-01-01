@@ -47,10 +47,10 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// The waterfall as fitted, with no rain.
+    /// As close to the recording as the live waterfall gets.
     pub const DEFAULT: Scene = Scene {
         height: 0.5,
-        distance: 0.5,
+        distance: 1.0,
         rain: 0.0,
     };
 

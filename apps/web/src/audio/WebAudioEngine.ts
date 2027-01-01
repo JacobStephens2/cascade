@@ -50,7 +50,7 @@ export class WebAudioEngine {
   private eqGains: readonly number[] = FLAT;
   private level = 0;
   private playing = false;
-  private choice: SoundChoice = { live: false, height: 0.5, distance: 0.5, rain: 0 };
+  private choice: SoundChoice = { live: false, height: 0.5, distance: 1, rain: 0 };
   private liveWorks = true;
   /** The source being heard, or the last one heard. */
   private current: { source: Source; gain: GainNode } | null = null;

@@ -27,7 +27,7 @@ final class AudioEngine {
 
     /// The core's choice of source, and the live sliders (0–1).
     private var useLive = false
-    private var scene: (height: Float, distance: Float, rain: Float) = (0.5, 0.5, 0)
+    private var scene: (height: Float, distance: Float, rain: Float) = (0.5, 1, 0)
     /// Attached to the engine for as long as it is set.
     private var live: LiveWaterfall?
     /// What is heard: 0 is all recording, 1 is all live.

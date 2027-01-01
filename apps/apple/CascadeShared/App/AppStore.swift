@@ -218,7 +218,7 @@ extension Snapshot {
         volumePercent: 60,
         isMuted: false,
         outputGain: 0.36,
-        sound: SoundSnapshot(live: false, height: 50, distance: 50, rain: 0),
+        sound: SoundSnapshot(live: false, height: 50, distance: 100, rain: 0),
         primaryButtonLabel: "Play",
         timer: TimerSnapshot(
             kind: .off, remainingLabel: "", remainingMs: 0, totalMs: 0, progress: 0,

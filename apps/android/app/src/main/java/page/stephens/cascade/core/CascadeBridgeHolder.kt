@@ -54,7 +54,7 @@ class CascadeBridgeHolder(
      *  playback thread reads it for every buffer, so no change is missed.
      *  Declared before [boot], which may set it. */
     @Volatile
-    var sound = Effect.SetSound(live = false, height = 0.5f, distance = 0.5f, rain = 0f)
+    var sound = Effect.SetSound(live = false, height = 0.5f, distance = 1f, rain = 0f)
         private set
 
     private val bridge = CascadeBridge()
