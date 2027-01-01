@@ -13,8 +13,8 @@ End users: install from
 Needs the Android SDK + NDK. Open `apps/android` in Android Studio, or run
 the Gradle task above.
 
-The "Live waterfall" switch swaps the recording for sound made as you listen
-(`crates/cascade-sound`). ExoPlayer still plays the recording underneath, and
-`audio/LiveWaterfallRenderers.kt` replaces its samples on the way to the speaker.
+The waterfall is made as you listen (`crates/cascade-sound`); the app has no
+recording in it. ExoPlayer plays silence, and `audio/LiveWaterfallRenderers.kt`
+replaces it with the live waterfall on the way to the speaker.
 
 `./gradlew :app:testDebugUnitTest` runs the unit tests; they need no device.

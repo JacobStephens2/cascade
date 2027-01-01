@@ -1,7 +1,8 @@
 import AVFoundation
 import Foundation
 
-/// Plays one of two sources: the recording, or the live waterfall.
+/// Plays one of two sources: the recording, or the live waterfall. The iOS app
+/// ships without the recording, so there it only ever plays the live one.
 ///
 /// The live waterfall is a source node made by `LiveWaterfall`; it needs no
 /// asset. The recording goes through AVAudioPlayerNode for sample-accurate
@@ -217,7 +218,7 @@ final class AudioEngine {
 
     private func loadAssetIfNeeded() throws {
         guard buffer == nil else { return }
-        guard let url = assetURL() else {
+        guard let url = Self.recordingURL else {
             throw NSError(domain: "Cascade", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "waterfall asset not found in bundle"
             ])
@@ -234,22 +235,14 @@ final class AudioEngine {
         self.buffer = buf
     }
 
-    /// Look in a couple of likely places. Xcode flat-bundles resources by
-    /// default; the build script writes the converted `waterfall.m4a` into
-    /// the app bundle's `Resources/`.
-    private func assetURL() -> URL? {
-        let candidates: [(String, String)] = [
-            ("waterfall", "m4a"),
-            ("waterfall", "caf"),
-            ("waterfall", "wav"),
-        ]
-        for (name, ext) in candidates {
-            if let url = Bundle.main.url(forResource: name, withExtension: ext) {
-                return url
-            }
-        }
-        return nil
-    }
+    /// Whether this app comes with the recording to choose.
+    static var hasRecording: Bool { recordingURL != nil }
+
+    /// Xcode flat-bundles resources by default; the build script writes the
+    /// converted `waterfall.m4a` into the macOS app's `Resources/`.
+    private static let recordingURL = ["m4a", "caf", "wav"].lazy
+        .compactMap { Bundle.main.url(forResource: "waterfall", withExtension: $0) }
+        .first
 
     /// iOS requires us to opt into background-capable audio playback through
     /// `AVAudioSession.playback`; macOS has no equivalent session concept.

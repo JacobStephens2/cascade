@@ -15,8 +15,8 @@ android {
         applicationId = "page.stephens.cascade"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.2.5"
+        versionCode = 8
+        versionName = "0.3.0"
 
         ndk {
             // Keep parity with cargo-ndk targets in the build script below.
@@ -68,9 +68,6 @@ android {
         jniLibs.srcDir(layout.buildDirectory.dir("rust-jniLibs"))
         // The generated Kotlin bindings land here.
         java.srcDir(layout.buildDirectory.dir("generated/source/uniffi/kotlin"))
-        // Reuse the web app's public/sounds dir as our assets dir instead of
-        // committing a duplicate copy of waterfall.ogg (~8.6 MB).
-        assets.srcDir(rootProject.projectDir.parentFile.resolve("web/public"))
     }
 }
 

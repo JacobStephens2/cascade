@@ -31,14 +31,11 @@ class CascadePlaybackService : MediaSessionService() {
         super.onCreate()
         val bridge = (application as CascadeApp).bridgeHolder
         val renderers = LiveWaterfallRenderers(this) { bridge.sound }
-        val player = ExoPlayer.Builder(this, renderers).build().apply {
+        val player = ExoPlayer.Builder(this, renderers, SilentSources).build().apply {
             // The live waterfall is made as it plays, so keep the processor
             // awake while playing with the screen off.
             setWakeMode(C.WAKE_MODE_LOCAL)
-            // The 13-minute waterfall loop is bundled as an asset; play it on repeat.
-            // Set explicit metadata so the lock screen shows "The Falls" rather than
-            // whatever title is embedded in the .ogg; PlaybackController updates the
-            // artist line with the running timer.
+            // PlaybackController updates the artist line with the running timer.
             setMediaItem(nowPlayingItem(artist = DEFAULT_TRACK))
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = false
@@ -48,12 +45,13 @@ class CascadePlaybackService : MediaSessionService() {
     }
 
     companion object {
-        const val WATERFALL_URI = "asset:///sounds/waterfall.ogg"
+        // Names the item; SilentSources never opens it.
+        const val WATERFALL_URI = "cascade:///waterfall"
         const val WATERFALL_MEDIA_ID = "cascade-waterfall"
         const val APP_TITLE = "Cascade"
         const val DEFAULT_TRACK = "The Falls"
 
-        /** Build the looping waterfall item with now-playing metadata. */
+        /** Build the waterfall item with now-playing metadata. */
         fun nowPlayingItem(artist: String): MediaItem =
             MediaItem.Builder()
                 .setUri(WATERFALL_URI)

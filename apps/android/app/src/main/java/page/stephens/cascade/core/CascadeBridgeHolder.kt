@@ -54,7 +54,7 @@ class CascadeBridgeHolder(
      *  playback thread reads it for every buffer, so no change is missed.
      *  Declared before [boot], which may set it. */
     @Volatile
-    var sound = Effect.SetSound(live = false, height = 0.5f, distance = 1f, rain = 0f)
+    var sound = Effect.SetSound(live = true, height = 0.5f, distance = 1f, rain = 0f)
         private set
 
     private val bridge = CascadeBridge()
@@ -72,7 +72,10 @@ class CascadeBridgeHolder(
                 accountJson = accountStore.read(),
             )
         }
-        send(restore)
+        val restored = send(restore)
+        // Older versions could play a recording instead and saved that choice.
+        val live = send(Command.SetLiveSound(true))
+        Update(live.snapshot, restored.effects + live.effects)
     }
 
     private val _snapshot = MutableStateFlow(boot.snapshot)

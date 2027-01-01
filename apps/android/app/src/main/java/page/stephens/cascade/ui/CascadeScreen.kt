@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,7 +58,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -123,7 +121,6 @@ fun CascadeScreen(viewModel: CascadeViewModel) {
                     Spacer(Modifier.height(20.dp))
                     LiveWaterfallControls(
                         sound = snapshot.sound,
-                        onToggleLive = viewModel::setLiveSound,
                         onChangeScene = viewModel::setScene,
                     )
                     Spacer(Modifier.height(20.dp))
@@ -419,11 +416,10 @@ private fun PercentSlider(percent: Int, onChange: (Int) -> Unit, modifier: Modif
     )
 }
 
-/** Swap the recording for the live waterfall, and shape it. */
+/** Shape the live waterfall. */
 @Composable
 private fun LiveWaterfallControls(
     sound: SoundSnapshot,
-    onToggleLive: (Boolean) -> Unit,
     onChangeScene: (SoundSnapshot) -> Unit,
 ) {
     Surface(
@@ -433,37 +429,15 @@ private fun LiveWaterfallControls(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
-            // The whole row is one switch, so a screen reader says its name.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = sound.live,
-                        role = Role.Switch,
-                        onValueChange = onToggleLive,
-                    )
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Live waterfall", color = CascadeColors.InkDim, fontSize = 13.sp)
-                Switch(
-                    checked = sound.live,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = CascadeColors.BgDeep,
-                        checkedTrackColor = CascadeColors.Accent,
-                        checkedBorderColor = CascadeColors.Accent,
-                    ),
-                )
-            }
-            AnimatedVisibility(visible = sound.live) {
-                Column(modifier = Modifier.padding(top = 8.dp)) {
-                    SceneSlider("Height", sound.height) { onChangeScene(sound.copy(height = it)) }
-                    SceneSlider("Distance", sound.distance) { onChangeScene(sound.copy(distance = it)) }
-                    SceneSlider("Rain", sound.rain) { onChangeScene(sound.copy(rain = it)) }
-                }
-            }
+            Text(
+                "Live waterfall",
+                color = CascadeColors.InkDim,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            SceneSlider("Height", sound.height) { onChangeScene(sound.copy(height = it)) }
+            SceneSlider("Distance", sound.distance) { onChangeScene(sound.copy(distance = it)) }
+            SceneSlider("Rain", sound.rain) { onChangeScene(sound.copy(rain = it)) }
         }
     }
 }

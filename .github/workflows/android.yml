@@ -12,7 +12,6 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
-      - "apps/web/public/sounds/waterfall.ogg"
       - ".github/workflows/android.yml"
   pull_request:
     paths:

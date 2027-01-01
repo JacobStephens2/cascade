@@ -90,7 +90,7 @@ sealed class Effect {
     @Serializable @SerialName("pausePlayback") data object PausePlayback : Effect()
     @Serializable @SerialName("setPlatformVolume") data class SetPlatformVolume(val gain: Float) : Effect()
     /** Which sound to make from now on, and the live waterfall's sliders, each
-     *  0–1. A shell starts out on the recording. */
+     *  0–1. This app has no recording, so it always asks for the live one. */
     @Serializable @SerialName("setSound") data class SetSound(
         val live: Boolean,
         val height: Float,

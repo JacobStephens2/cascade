@@ -57,6 +57,10 @@ final class AppStore {
             listeningJson: settings.readListeningSafely() ?? "",
             fallbackDeviceId: store.accountStore.legacyDeviceId() ?? UUID().uuidString,
             accountJson: store.accountStore.readAccountJson()))
+        // Whatever was saved, without the recording there is one sound to play.
+        if !AudioEngine.hasRecording {
+            store.dispatch(.setLiveSound(live: true))
+        }
         // Fetch the cross-device total straight away. The core sends nothing
         // while signed out, and answers a fresh sign-in with its own refresh.
         store.sync(reason: .refresh)
