@@ -3,6 +3,7 @@ import { useCascade } from "./core/useCascade";
 import { PlayButton } from "./components/PlayButton";
 import { VolumeSlider } from "./components/VolumeSlider";
 import { SoundControls } from "./components/SoundControls";
+import { EqualizerControls } from "./components/EqualizerControls";
 import { TimerControls } from "./components/TimerControls";
 import { TimerReadout } from "./components/TimerReadout";
 import { ListeningStats } from "./components/ListeningStats";
@@ -11,8 +12,16 @@ import { WaterfallBackdrop } from "./components/WaterfallBackdrop";
 import { useSync } from "./sync/useSync";
 
 export function App() {
-  const { ready, snapshot, loadError, liveWorks, expectLive, dispatch } =
-    useCascade();
+  const {
+    ready,
+    snapshot,
+    loadError,
+    liveWorks,
+    expectLive,
+    eq,
+    setEq,
+    dispatch,
+  } = useCascade();
   const sync = useSync(snapshot, dispatch);
   const [showCustomTimer, setShowCustomTimer] = useState(false);
 
@@ -98,6 +107,10 @@ export function App() {
           onToggleLive={(live) => dispatch({ type: "setLiveSound", live })}
           onScene={(scene) => dispatch({ type: "setScene", ...scene })}
         />
+
+        {snapshot.sound.live && liveWorks && (
+          <EqualizerControls gains={eq} onChange={setEq} />
+        )}
 
         <TimerControls
           isActive={snapshot.timer.isActive}

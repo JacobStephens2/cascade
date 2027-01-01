@@ -684,6 +684,86 @@ input[type="range"]::-moz-range-thumb {
   letter-spacing: 0.05em;
 }
 
+/* -------------------------------------------------------------- equalizer */
+
+.equalizer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.equalizer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.equalizer__reset {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ink-faint);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.equalizer__reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.equalizer__reset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.equalizer__bands {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.equalizer__band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.equalizer__value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.equalizer__name {
+  color: var(--ink);
+}
+
+/* The shared slider, stood on end and filled from its middle. */
+.equalizer__band input[type="range"] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 28px;
+  height: 140px;
+  margin: 0;
+  padding: 0 12px;
+  /* Dragging moves the slider, not the page. */
+  touch-action: none;
+  background: linear-gradient(
+      to top,
+      var(--paper-strong) var(--from),
+      var(--accent) var(--from),
+      var(--accent) var(--to),
+      var(--paper-strong) var(--to)
+    )
+    content-box;
+}
+
 /* ------------------------------------------------------------------ timer */
 
 .timer-readout {

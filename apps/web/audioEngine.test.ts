@@ -15,11 +15,18 @@ class FakeParam {
   linearRampToValueAtTime(v: number) {
     this.value = v;
   }
+  setTargetAtTime(v: number) {
+    this.value = v;
+  }
 }
 
 class FakeNode {
   gain = new FakeParam();
+  frequency = new FakeParam();
+  Q = new FakeParam();
+  to: unknown = null;
   connect<T>(to: T): T {
+    this.to = to;
     return to;
   }
   disconnect() {}
@@ -59,6 +66,14 @@ class FakeContext extends EventTarget {
   createGain() {
     return new FakeNode();
   }
+  createBiquadFilter() {
+    const filter = new FakeNode();
+    filters.push(filter);
+    return filter;
+  }
+  createWaveShaper() {
+    return new FakeNode();
+  }
   createBufferSource() {
     return new FakeLoop();
   }
@@ -92,6 +107,7 @@ class FakeWorkletNode extends FakeNode {
 let context: FakeContext | null;
 let loops: FakeLoop[];
 let worklets: FakeWorkletNode[];
+let filters: FakeNode[];
 let fetched: string[];
 let decoded: number;
 let installed: number;
@@ -131,6 +147,7 @@ beforeEach(() => {
   context = null;
   loops = [];
   worklets = [];
+  filters = [];
   fetched = [];
   decoded = 0;
   installed = 0;
@@ -384,6 +401,25 @@ test("moving a slider reaches the waterfall that is playing", async () => {
   engine.setSound({ ...live, rain: 1 });
   assert.deepEqual(worklets[0].scenes.at(-1), [0.5, 0.5, 1]);
   assert.equal(worklets.length, 1);
+});
+
+test("the equalizer shapes the live waterfall and leaves the recording alone", async () => {
+  const { engine } = makeEngine();
+  engine.setEq([6, 0, 0, 0, 0, -3]);
+  engine.setSound(live);
+  engine.start(1);
+  await settle();
+  assert.deepEqual(filters.map((f) => f.gain.value), [6, 0, 0, 0, 0, -3]);
+  const liveGain = worklets[0].to as FakeNode;
+  assert.equal(liveGain.to, filters[0]);
+
+  engine.setEq([-12, 0, 0, 0, 0, 0]);
+  assert.equal(filters[0].gain.value, -12, "a moved slider is heard at once");
+
+  engine.setSound(recording);
+  await settle();
+  const recordingGain = loops[0].to as FakeNode;
+  assert.equal(recordingGain.to, filters.at(-1)!.to, "straight to the master");
 });
 
 test("a crossfade keeps the same loudness throughout", () => {

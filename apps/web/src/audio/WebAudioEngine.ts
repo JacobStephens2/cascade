@@ -1,3 +1,4 @@
+import { Equalizer, FLAT, makeLimiter } from "./Equalizer.ts";
 import { equalPowerLevels, rampThrough } from "./fade.ts";
 import { LiveWaterfall } from "./LiveWaterfall.ts";
 import type { LiveWaterfallFiles, Scene } from "./LiveWaterfall.ts";
@@ -44,6 +45,9 @@ export class WebAudioEngine {
   private readonly events: EngineEvents;
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** Between the live waterfall and `master`; the recording goes past it. */
+  private eq: Equalizer | null = null;
+  private eqGains: readonly number[] = FLAT;
   private level = 0;
   private playing = false;
   private choice: SoundChoice = { live: false, height: 0.5, distance: 0.5, rain: 0 };
@@ -88,8 +92,8 @@ export class WebAudioEngine {
     }
     void (async () => {
       try {
-        const { ctx, master } = this.open();
-        await this.live.prepare(ctx, master);
+        const { ctx, eq } = this.open();
+        await this.live.prepare(ctx, eq.input);
       } catch {
         // `start` tries again and falls back if it must.
       }
@@ -139,6 +143,12 @@ export class WebAudioEngine {
     if (this.playing) this.rampMaster(gain, 80);
   }
 
+  /** Shape the live waterfall's tone: decibels for each of `EQ_BANDS`. */
+  setEq(gains: readonly number[]): void {
+    this.eqGains = gains;
+    this.eq?.set(gains);
+  }
+
   /**
    * Resume the AudioContext if it isn't running. On a page reload the
    * browser's autoplay policy can leave a restored "playing" session silent
@@ -155,16 +165,17 @@ export class WebAudioEngine {
     return this.choice.live && this.liveWorks;
   }
 
-  private open(): { ctx: AudioContext; master: GainNode } {
-    if (!this.ctx || !this.master) {
+  private open(): { ctx: AudioContext; master: GainNode; eq: Equalizer } {
+    if (!this.ctx || !this.master || !this.eq) {
       this.ctx = new AudioContext();
       this.master = this.ctx.createGain();
       this.master.gain.value = 0;
-      this.master.connect(this.ctx.destination);
+      this.master.connect(makeLimiter(this.ctx, this.ctx.destination));
+      this.eq = new Equalizer(this.ctx, this.master, this.eqGains);
       // A browser that knows this site may start a context by itself.
       if (!this.playing) this.ctx.suspend().catch(() => {});
     }
-    return { ctx: this.ctx, master: this.master };
+    return { ctx: this.ctx, master: this.master, eq: this.eq };
   }
 
   /** Resolves when the context renders, however long autoplay rules hold it. */
@@ -193,7 +204,7 @@ export class WebAudioEngine {
     for (;;) {
       const source: Source = this.useLive ? this.live : this.recording;
       try {
-        const { ctx, master } = this.open();
+        const { ctx, master, eq } = this.open();
         running ??= this.running(ctx);
         // Ready by the time autoplay rules let the context run.
         if (source === this.recording) this.recording.load(ctx).catch(() => {});
@@ -202,7 +213,8 @@ export class WebAudioEngine {
           this.tidy(source);
           return;
         }
-        const gain = await source.start(ctx, master);
+        const out = source === this.live ? eq.input : master;
+        const gain = await source.start(ctx, out);
         if (overtaken()) {
           // Paused meanwhile: a loop that never sounded must not wait around.
           if (!this.playing && !this.current) this.recording.stop();

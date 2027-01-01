@@ -3,6 +3,7 @@ import init, { CascadeCore } from "../wasm/cascade_wasm.js";
 import wasmUrl from "../wasm/cascade_wasm_bg.wasm?url";
 import liveWasmUrl from "../wasm/cascade_sound_wasm.wasm?url";
 import workletSource from "../audio/waterfall.worklet.js?raw";
+import { eqGains } from "../audio/Equalizer";
 import { WebAudioEngine } from "../audio/WebAudioEngine";
 import { carryRequests } from "../sync/carrier";
 import type { Command, Effect, Snapshot, TimerKind } from "./types";
@@ -21,6 +22,8 @@ const LEGACY_DEVICE_KEY = "cascade.device.v1";
 // this shell stored `{ sessionToken, email }` here; the core reads that shape
 // too, so the stored string is passed through unchanged.
 const ACCOUNT_STORAGE_KEY = "cascade.account.v1";
+// The live waterfall's equalizer. Web only for now, so the core doesn't know it.
+const EQ_STORAGE_KEY = "cascade.eq.v1";
 const WATERFALL_URL = "/sounds/waterfall.ogg";
 
 /** A stored string, or `""` if there is none or storage is unavailable. */
@@ -29,6 +32,14 @@ function readStorage(key: string): string {
     return localStorage.getItem(key) ?? "";
   } catch {
     return "";
+  }
+}
+
+function storedEq(): number[] {
+  try {
+    return eqGains(JSON.parse(readStorage(EQ_STORAGE_KEY) || "[]"));
+  } catch {
+    return eqGains([]);
   }
 }
 
@@ -49,6 +60,9 @@ interface UseCascadeResult {
   liveWorks: boolean;
   /** Call when the live waterfall looks about to be chosen. */
   expectLive: () => void;
+  /** The equalizer's levels in decibels, one for each of `EQ_BANDS`. */
+  eq: readonly number[];
+  setEq: (gains: number[]) => void;
   /** Dispatches one command. Its request effects are carried like any
    * dispatch's; `keepalive` lets them outlive a closing page. */
   dispatch: (command: Command, options?: DispatchOptions) => void;
@@ -76,6 +90,7 @@ export function useCascade(): UseCascadeResult {
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [liveWorks, setLiveWorks] = useState(true);
+  const [eq, setEqState] = useState(storedEq);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,6 +110,7 @@ export function useCascade(): UseCascadeResult {
             onLiveWorks: setLiveWorks,
           },
         );
+        audio.setEq(storedEq());
         // Alongside the core, so a tap on a fresh page finds it here.
         audio.warmUp();
         await init({ module_or_path: wasmUrl });
@@ -204,6 +220,17 @@ export function useCascade(): UseCascadeResult {
   );
 
   const expectLive = useCallback(() => audioRef.current?.expectLive(), []);
+
+  const setEq = useCallback((next: number[]) => {
+    const gains = eqGains(next);
+    setEqState(gains);
+    audioRef.current?.setEq(gains);
+    try {
+      localStorage.setItem(EQ_STORAGE_KEY, JSON.stringify(gains));
+    } catch (err) {
+      console.warn("Could not persist the equalizer", err);
+    }
+  }, []);
 
   // Tick loop. The core decides the cadence (`tickIntervalMs`, 0 = parked);
   // the shell only owns the clock. Restarts only when the interval changes.
@@ -322,5 +349,14 @@ export function useCascade(): UseCascadeResult {
     };
   }, [ready]);
 
-  return { ready, snapshot, loadError, liveWorks, expectLive, dispatch };
+  return {
+    ready,
+    snapshot,
+    loadError,
+    liveWorks,
+    expectLive,
+    eq,
+    setEq,
+    dispatch,
+  };
 }
