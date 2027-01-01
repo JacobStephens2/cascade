@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Recording or live waterfall, and the live one's sliders. Shared by the
-/// macOS and iOS UIs.
+/// macOS and iOS UIs; without a recording there is nothing to switch.
 struct SoundControlsView: View {
     @Environment(AppStore.self) private var store
 
@@ -17,17 +17,19 @@ struct SoundControlsView: View {
                         .foregroundStyle(.secondary)
                 }
                 // The toggle carries the label.
-                .accessibilityHidden(true)
+                .accessibilityHidden(AudioEngine.hasRecording)
                 Spacer()
-                Toggle(
-                    "Live waterfall",
-                    isOn: Binding(
-                        get: { sound.live },
-                        set: { store.dispatch(.setLiveSound(live: $0)) }
+                if AudioEngine.hasRecording {
+                    Toggle(
+                        "Live waterfall",
+                        isOn: Binding(
+                            get: { sound.live },
+                            set: { store.dispatch(.setLiveSound(live: $0)) }
+                        )
                     )
-                )
-                .labelsHidden()
-                .accessibilityHint("Made as you listen. Never repeats.")
+                    .labelsHidden()
+                    .accessibilityHint("Made as you listen. Never repeats.")
+                }
             }
             if sound.live {
                 SceneSlider(name: "Height", percent: sound.height) {

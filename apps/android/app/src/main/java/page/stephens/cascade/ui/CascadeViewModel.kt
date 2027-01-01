@@ -40,7 +40,6 @@ class CascadeViewModel(
     fun togglePlayback() { bridge.dispatch(Command.TogglePlayback) }
     fun setVolume(percent: Int) { bridge.dispatch(Command.SetVolume(percent.coerceIn(0, 100))) }
     fun toggleMute() { bridge.dispatch(Command.ToggleMute) }
-    fun setLiveSound(live: Boolean) { bridge.dispatch(Command.SetLiveSound(live)) }
     fun setScene(sound: SoundSnapshot) {
         bridge.dispatch(Command.SetScene(sound.height, sound.distance, sound.rain))
     }

@@ -60,7 +60,6 @@ In Xcode:
 | Anything iOS-specific in `CascadeiOS/` | ⌘R |
 | Anything shared in `CascadeShared/` | ⌘R (both targets rebuild) |
 | Rust core / bindings | `./scripts/build-rust.sh ios` then ⌘R |
-| `waterfall.ogg` | `./scripts/build-asset.sh` then ⌘R |
 
 ## 5. Installing on your phone for daily use
 
@@ -119,11 +118,10 @@ the iOS AVAudioSession category isn't `.playback`. Both should be there;
 double-check the file before reaching for `xcodegen generate` (which
 rewrites the Xcode project but not the Info.plist).
 
-**`AVAudioFile not found` / silence on first play**
-The bundled asset isn't in the Copy Bundle Resources phase. Open the
-CascadeiOS target → Build Phases → Copy Bundle Resources, and make sure
-`waterfall.m4a` is listed. If not, re-run `./scripts/build-asset.sh` and
-`xcodegen generate`.
+**There is no "Live waterfall" switch**
+The iOS app ships without the recording, so the live waterfall is its only
+sound. The switch shows only in an app with `waterfall.m4a` in its bundle, as
+on macOS.
 
 **Lock screen doesn't show Cascade in Now Playing**
 This is "best-effort" on iOS — if other audio apps (Spotify, Podcasts)

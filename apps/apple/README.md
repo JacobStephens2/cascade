@@ -17,7 +17,7 @@ apps/apple/
 ├── project.yml                        # XcodeGen spec, three targets
 ├── scripts/
 │   ├── build.sh                       # one-shot: assets + Rust + xcodegen
-│   ├── build-asset.sh                 # OGG → M4A via ffmpeg (writes both targets)
+│   ├── build-asset.sh                 # OGG → M4A via ffmpeg (macOS app only)
 │   └── build-rust.sh [all|macos|ios]  # cargo cross-compile per Apple triple
 ├── CascadeShared/                     # Compiled into macOS + iOS targets
 │   ├── App/                           # AppStore, CoreBridge, Dto

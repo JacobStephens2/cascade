@@ -17,10 +17,9 @@ import java.nio.ByteBuffer
  * ExoPlayer's usual renderers, with the live waterfall as the last step before
  * the speaker.
  *
- * The player always plays the recording; when the live waterfall is chosen its
- * samples are replaced on the way out. So the notification, media keys, volume
- * and playback reports work the same for both, switching needs no new media
- * item and leaves no gap, and nothing counts towards a length limit overnight.
+ * The player plays silence ([SilentSources]) and the live waterfall replaces it
+ * on the way out. So the notification, media keys, volume and playback reports
+ * are all ExoPlayer's own.
  *
  * [sound] is read for every buffer, so it must be cheap and thread-safe.
  */
@@ -47,13 +46,13 @@ class LiveWaterfallRenderers(
         .build()
 }
 
-/** Runs [SoundMixer] on the playback thread, which makes all these calls. */
+/** Used by the playback thread, which makes all these calls. */
 @OptIn(UnstableApi::class)
 private class LiveWaterfallProcessor(
     private val sound: () -> Effect.SetSound,
 ) : BaseAudioProcessor() {
-    private var mixer: SoundMixer? = null
-    private var mixerRate = 0
+    private var writer: LiveWriter? = null
+    private var writerRate = 0
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount != 2) {
@@ -62,26 +61,26 @@ private class LiveWaterfallProcessor(
         return inputAudioFormat
     }
 
-    // Also flushed each time the recording loops, so the waterfall carries on
-    // unless the sample rate changed.
+    // Also flushed each time the silence starts over, so the waterfall carries
+    // on unless the sample rate changed.
     override fun onFlush() {
-        if (inputAudioFormat.sampleRate != mixerRate) onReset()
+        if (inputAudioFormat.sampleRate != writerRate) onReset()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
-        val mixer = mixer ?: SoundMixer(inputAudioFormat.sampleRate, ::LiveWaterfall).also {
-            mixer = it
-            mixerRate = inputAudioFormat.sampleRate
+        val writer = writer ?: LiveWriter(LiveWaterfall(inputAudioFormat.sampleRate)).also {
+            writer = it
+            writerRate = inputAudioFormat.sampleRate
         }
         val out = replaceOutputBuffer(inputBuffer.remaining())
-        mixer.mix(inputBuffer, out, sound())
+        writer.replace(inputBuffer, out, sound())
         out.flip()
     }
 
     override fun onReset() {
-        mixer?.close()
-        mixer = null
-        mixerRate = 0
+        writer?.close()
+        writer = null
+        writerRate = 0
     }
 }
