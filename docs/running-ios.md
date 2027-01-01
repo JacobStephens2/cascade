@@ -67,6 +67,10 @@ In Xcode:
 Free signing (Apple-ID Team) gives you a 7-day install. Plug the phone
 in, ⌘R from Xcode, and the app sticks until the signature expires.
 
+From April 2027, App Store Connect only accepts uploads built with the iOS 27
+SDK or later (warning ITMS-90725). That means Xcode 27, which needs macOS 26.6
+or later. Check with `xcodebuild -version` before you archive.
+
 For TestFlight, increment `CURRENT_PROJECT_VERSION` in
 `apps/apple/project.yml`, run `./scripts/build.sh ios` from `apps/apple`,
 then archive and upload. The Release configuration uses the Cascade iOS and
