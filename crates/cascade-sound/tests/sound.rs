@@ -201,9 +201,30 @@ fn distance_runs_from_open_water_to_the_soft_falls() {
         [(88.0, 177.0), (707.0, 2828.0)].map(|(a, b)| 10.0 * (sum(a, b) / all).log10())
     };
     let (near, usual, far) = (shares(0.2), shares(0.5), shares(1.0));
-    assert!(near[0] < -12.0 && near[1] > -5.0, "{near:?}");
-    assert!(usual[0] < -12.0 && usual[1] > -5.0, "{usual:?}");
+    assert!(near[0] < -4.0 && near[1] > -5.5, "{near:?}");
+    assert!(usual[0] < -4.0 && usual[1] > -5.5, "{usual:?}");
     assert!(far[0] > -7.0 && far[1] < -5.0, "{far:?}");
+}
+
+#[test]
+fn height_brings_the_boom() {
+    // Energy between 30 and 90 Hz against the middle, in decibels.
+    let boom = |height, distance| {
+        let mut w = Waterfall::new(48_000.0, 4);
+        w.set_scene(scene([height, distance, 0.0]));
+        let power = spectrum(&play(&mut w, 48_000 * 20)[0], 48_000.0, 4096);
+        let sum = |from: f64, to: f64| {
+            let bin = |hz: f64| (hz / 48_000.0 * 4096.0) as usize;
+            power[bin(from)..bin(to)].iter().sum::<f64>()
+        };
+        10.0 * (sum(30.0, 90.0) / sum(707.0, 2828.0)).log10()
+    };
+    for distance in [0.0, 0.5] {
+        let [low, usual, tall] = [0.0, 0.5, 1.0].map(|h| boom(h, distance));
+        assert!(low < -12.0, "a brook hardly booms: {low:.1} dB");
+        assert!((0.0..10.0).contains(&usual), "{usual:.1} dB");
+        assert!(tall > usual + 6.0, "{usual:.1} to {tall:.1} dB");
+    }
 }
 
 #[test]

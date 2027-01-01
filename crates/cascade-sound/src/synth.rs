@@ -20,6 +20,8 @@ const WAIT: usize = 6 * TICK;
 /// Hand-over between rumble and middle, and between middle and top, in hertz.
 const LOW_TO_MID: (f32, f32) = (150.0, 250.0);
 const MID_TO_HIGH: (f32, f32) = (1900.0, 2900.0);
+/// Strongest level of the boom at middle height, decibels per hertz.
+const BOOM_DB: f32 = -42.0;
 /// Share of a splash that reaches each next splash band: real ones span an
 /// octave or two.
 const REACH: f32 = 0.4;
@@ -437,6 +439,8 @@ pub struct Waterfall {
     far: Model,
     near: Model,
     model: Model,
+    /// Power of the boom at middle height, 0 for none.
+    boom: f32,
     scene: Scene,
     fft: Fft,
     movement: Movement,
@@ -458,7 +462,7 @@ impl Waterfall {
     /// The waterfall Cascade ships, at `rate` samples a second. The same seed
     /// gives the same sound; pass something different each time.
     pub fn new(rate: f32, seed: u64) -> Self {
-        Self::with_models(rate, seed, FALLS, WATER)
+        Self::build(rate, seed, FALLS, WATER, power(BOOM_DB))
     }
 
     /// One model at every distance.
@@ -466,8 +470,13 @@ impl Waterfall {
         Self::with_models(rate, seed, model, model)
     }
 
-    /// The distance slider moves from the `near` model to the `far` one.
+    /// The distance slider moves from the `near` model to the `far` one. Just
+    /// the models, without the boom, so that they can be fitted.
     pub fn with_models(rate: f32, seed: u64, far: Model, near: Model) -> Self {
+        Self::build(rate, seed, far, near, 0.0)
+    }
+
+    fn build(rate: f32, seed: u64, far: Model, near: Model, boom: f32) -> Self {
         let rate = if rate.is_finite() {
             rate.clamp(8_000.0, 192_000.0)
         } else {
@@ -489,6 +498,7 @@ impl Waterfall {
             near,
             model: far,
             scene: Scene::DEFAULT,
+            boom,
             fft: Fft::new(),
             movement: Movement::new(Rng::new(seed ^ 0x6d6f_7665), rate / TICK as f32),
             low: Slow::new(LOW_RATE),
@@ -553,6 +563,14 @@ impl Waterfall {
             let high = oct.max(0.0);
             h * (1.3 * low - 0.7 * high)
         };
+        // The boom of heavy water, which the near model lacks: a broad, plain
+        // hump below 100 Hz. Taller falls boom more, and a brook hardly does.
+        let near_by = above((0.0, 0.6), 1.0 - distance);
+        let boom = self.boom * near_by * power(if h < 0.0 { 20.0 * h } else { 8.0 * h });
+        let boom = |hz: f32| {
+            let (up, down) = (22.0 / hz.max(1.0), hz / 55.0);
+            boom / (1.0 + up * up * up * up + down * down * down)
+        };
         // A little beyond the last band, to count the top as well.
         let (mut before, mut after) = (0.0, 0.0);
         for hz in (0..BANDS + 3).map(band_hz) {
@@ -560,7 +578,7 @@ impl Waterfall {
                 let tone = m.tone(hz);
                 0.5 * (power(tone.left_db) + power(tone.right_db))
             };
-            let water = middle(m) * power(shape(hz));
+            let water = middle(m) * power(shape(hz)) + boom(hz);
             let far = power(rain::bed_db(hz, wet));
             // Bands are about this wide.
             let heard = (hz + 229.0) * loudness(hz);
@@ -574,9 +592,9 @@ impl Waterfall {
                 return;
             }
             let mut water = m.tone(hz);
-            let more = shape(hz) + trim;
-            water.left_db += more;
-            water.right_db += more;
+            let add = |db: f32| 10.0 * log10f(power(db + shape(hz)) + boom(hz)) + trim;
+            water.left_db = add(water.left_db);
+            water.right_db = add(water.right_db);
             bin.tune(water, power(rain::bed_db(hz, wet) + trim), share, width);
         };
         for k in 1..BINS {

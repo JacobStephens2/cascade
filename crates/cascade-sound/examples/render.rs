@@ -7,10 +7,12 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let (mut far, mut near) = (FALLS, WATER);
     let mut rate = 48_000.0f32;
+    let mut shipped = true;
     for (flag, model) in [("--model", &mut far), ("--near", &mut near)] {
         if let Some(i) = args.iter().position(|a| a == flag) {
             let text = std::fs::read_to_string(&args[i + 1]).unwrap();
             load(model, &serde_json::from_str(&text).unwrap());
+            shipped = false;
             args.drain(i..i + 2);
         }
     }
@@ -20,7 +22,10 @@ fn main() {
     }
     let num = |i: usize, d: f32| args.get(i).map_or(d, |v| v.parse().unwrap());
     let (seconds, seed) = (num(0, 10.0), num(1, 1.0) as u64);
-    let mut w = Waterfall::with_models(rate, seed, far, near);
+    let mut w = match shipped {
+        true => Waterfall::new(rate, seed),
+        false => Waterfall::with_models(rate, seed, far, near),
+    };
     let s = Scene::DEFAULT;
     w.set_scene(Scene {
         height: num(2, s.height),
