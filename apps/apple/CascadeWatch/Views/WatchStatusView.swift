@@ -10,18 +10,18 @@ struct WatchStatusView: View {
             Text("CASCADE")
                 .font(.caption2)
                 .tracking(2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CascadeColors.inkDim)
 
             HStack(spacing: 6) {
                 Image(systemName: conn.isReachable ? "iphone.gen3" : "iphone.slash")
-                    .foregroundStyle(conn.isReachable ? .cyan : .secondary)
+                    .foregroundStyle(conn.isReachable ? CascadeColors.accent : CascadeColors.inkDim)
                 Text(conn.isReachable ? "Connected" : "iPhone unreachable")
                     .font(.footnote)
             }
 
             Text(conn.snapshot.statusLine)
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CascadeColors.inkDim)
 
             Spacer(minLength: 4)
 

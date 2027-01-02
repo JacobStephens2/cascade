@@ -22,6 +22,7 @@ apps/apple/
 ├── CascadeShared/                     # Compiled into macOS + iOS targets
 │   ├── App/                           # AppStore, CoreBridge, Dto
 │   ├── Audio/                         # AudioEngine (recording loop or live), LiveWaterfall, SoundControlsView
+│   ├── UI/                            # PlayerView (the whole screen), TimerControls, CascadeStyle, CascadeColors
 │   ├── SoundABI/                      # C header + module map for the live waterfall (written by hand)
 │   ├── Persistence/SettingsStore.swift
 │   ├── System/                        # PowerAssertion, AppNapGuard, NowPlayingController
@@ -29,10 +30,10 @@ apps/apple/
 │   └── Generated/                     # UniFFI Swift + header + modulemap (committed)
 ├── CascadeMac/                        # macOS-only target
 │   ├── CascadeMacApp.swift            # @main + WindowGroup + MenuBarExtra + Settings
-│   └── Views/{MainWindowView,MenuBarRoot,SettingsView}.swift
+│   ├── PlaybackKey.swift              # P plays and pauses
+│   └── Views/{MenuBarRoot,SettingsView}.swift
 ├── CascadeiOS/                        # iOS-only target
 │   ├── CascadeiOSApp.swift            # @main + AVAudioSession + Watch wiring
-│   ├── Views/CascadeScreen.swift
 │   └── Connectivity/                  # PhoneConnectivityService + WatchSnapshotMapper
 └── CascadeWatch/                      # watchOS-only target (embedded in CascadeiOS)
     ├── CascadeWatchApp.swift
@@ -96,7 +97,7 @@ For iOS-only iteration on a Mac that's only used to develop iOS:
 | Power / wake lock | `PowerAssertion`: `IOPMAssertion` on macOS, `isIdleTimerDisabled` on iOS. |
 | Tick survival | `AppNapGuard`: `ProcessInfo.beginActivity` on macOS; no-op on iOS (UIBackgroundModes: audio handles it). |
 | Media keys | `NowPlayingController` — `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`. |
-| UI | `CascadeMac/Views/` (MenuBarExtra + main window + Settings); `CascadeiOS/Views/CascadeScreen.swift` (single full-screen view); `CascadeWatch/Views/` (vertical-paged player + session + status). |
+| UI | `CascadeShared/UI/` (`PlayerView`, the whole player on macOS and iOS, in the web app's look; `CascadeColors` also on the watch); `CascadeMac/Views/` (MenuBarExtra + Settings); `CascadeWatch/Views/` (vertical-paged player + session + status). |
 | Watch ↔ Phone | `WCSession`. The watch sends `WatchToPhoneCommand`s; the iPhone replies with `PhoneSnapshotForWatch`. iPhone owns all state. |
 
 ## Day-to-day iteration

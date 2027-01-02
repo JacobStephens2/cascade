@@ -16,5 +16,6 @@ struct WatchRootView: View {
                 .tag(2)
         }
         .tabViewStyle(.verticalPage)
+        .tint(CascadeColors.accent)
     }
 }

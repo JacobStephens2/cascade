@@ -2,16 +2,24 @@ import SwiftUI
 
 @main
 struct CascadeMacApp: App {
-    @State private var store = AppStore.bootstrap()
+    @State private var store: AppStore
+
+    init() {
+        let store = AppStore.bootstrap()
+        _store = State(initialValue: store)
+        PlaybackKey.listen { store.dispatch(.togglePlayback) }
+    }
 
     var body: some Scene {
         WindowGroup("Cascade", id: "main") {
-            MainWindowView()
+            PlayerView()
                 .environment(store)
                 .frame(minWidth: 420, minHeight: 520)
                 .onOpenURL { store.handleOpenURL($0) }
         }
-        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 560, height: 900)
         .commands { CascadeCommands(store: store) }
 
         MenuBarExtra {
@@ -29,9 +37,9 @@ struct CascadeMacApp: App {
     }
 }
 
-/// Top-level command menus: Cascade ▸ Toggle Playback (Space), and
-/// Session ▸ Start <focus preset> (⇧⌘1, ⇧⌘2, …). Bound at the App scene so
-/// they work no matter which window has focus.
+/// Top-level command menus: Session ▸ Toggle Playback (Space; P is in
+/// `PlaybackKey`), and Session ▸ Start <focus preset> (⇧⌘1, ⇧⌘2, …). Bound at
+/// the App scene so they work no matter which window has focus.
 struct CascadeCommands: Commands {
     let store: AppStore
 
