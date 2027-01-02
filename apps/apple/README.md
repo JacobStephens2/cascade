@@ -29,6 +29,7 @@ apps/apple/
 │   └── Generated/                     # UniFFI Swift + header + modulemap (committed)
 ├── CascadeMac/                        # macOS-only target
 │   ├── CascadeMacApp.swift            # @main + WindowGroup + MenuBarExtra + Settings
+│   ├── PlaybackKey.swift              # P plays and pauses
 │   └── Views/{MainWindowView,MenuBarRoot,SettingsView}.swift
 ├── CascadeiOS/                        # iOS-only target
 │   ├── CascadeiOSApp.swift            # @main + AVAudioSession + Watch wiring
