@@ -654,7 +654,7 @@ impl Waterfall {
             path.add(step, moves, &mut self.rng, &self.fft, &mut block);
         }
         self.rain.add(&mut block);
-        self.droplets.add(&mut block);
+        self.droplets.add(&self.model, &mut block);
         for (side, from) in block.iter().enumerate() {
             let out = &mut self.out[side];
             for (i, x) in from.iter().enumerate() {

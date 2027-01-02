@@ -4,11 +4,15 @@ use crate::model::{Droplet, Model, DROPLETS};
 use crate::rng::Rng;
 use crate::synth::TICK;
 use core::f32::consts::TAU;
-use libm::{cosf, expf, logf, powf, sinf};
+use libm::{cosf, expf, logf, powf, sinf, sqrtf};
 
 const RINGS: usize = 48;
 /// How many times louder than the quietest a droplet may be.
 const LOUDEST: f32 = 5.0;
+/// How long a droplet takes to swell, as a share of the time it takes to fade.
+const EASE: f32 = 0.5;
+/// Keeps its energy what a sudden one would have.
+const SWELL: f32 = 2.25;
 
 #[derive(Clone, Copy, Default)]
 struct Ring {
@@ -63,41 +67,54 @@ impl Droplets {
         -logf(self.rng.unit() + 1e-7) * self.rate / self.kinds[k].rate.max(1e-3)
     }
 
-    fn strike(&mut self, k: usize) -> Ring {
+    fn strike(&mut self, k: usize, model: &Model) -> Ring {
         let p = self.kinds[k];
         let r = &mut self.rng;
         let size = powf(r.unit().max(1e-6), -0.5 / p.steep).min(LOUDEST);
         let hz = p.hz * expf(0.26 * (r.unit() - 0.5));
         let cycles = p.cycles * powf(4.5, r.unit() - 0.5);
-        let lean = expf(0.23 * r.normal());
+        let lean = 0.23 * r.normal();
         let phase = [TAU * r.unit(), TAU * r.unit()];
         if hz > 0.45 * self.rate {
             return Ring::default();
         }
-        let loud = [self.loud[k] * size / lean, self.loud[k] * size * lean];
+        // As alike in both ears as the water around it. Over a roar that is the
+        // same on both sides, a droplet that differs crackles.
+        let [alike, turned] = model.tone(hz).alike;
+        let own = sqrtf((1.0 - alike * alike - turned * turned).max(0.0));
+        let lean = expf(lean * own);
+        let loud = self.loud[k] * size * SWELL;
+        let loud = [loud / lean, loud * lean];
+        let [a, b] = phase.map(|p| [sinf(p), cosf(p)]);
+        let right = [
+            alike * a[0] + turned * a[1] + own * b[0],
+            alike * a[1] - turned * a[0] + own * b[1],
+        ];
         // Time to fall to about a third, in samples.
         let life = cycles / hz * self.rate;
         let fall = expf(-1.0 / life);
         let w = TAU * hz / self.rate;
-        let ease = expf(-1.0 / (0.12 * life));
+        // A sudden start would splash every pitch at once: a click, and plain to
+        // hear where the water is silent.
+        let ease = expf(-1.0 / (EASE * life));
         Ring {
             left: (life * 7.0) as u32 + 1,
-            re: [loud[0] * sinf(phase[0]), loud[1] * sinf(phase[1])],
-            im: [loud[0] * cosf(phase[0]), loud[1] * cosf(phase[1])],
+            re: [loud[0] * a[0], loud[1] * right[0]],
+            im: [loud[0] * a[1], loud[1] * right[1]],
             turn: [fall * cosf(w), fall * sinf(w)],
             soft: ease,
             ease,
         }
     }
 
-    pub fn add(&mut self, block: &mut [[f32; TICK]; 2]) {
+    pub fn add(&mut self, model: &Model, block: &mut [[f32; TICK]; 2]) {
         for r in self.rings.iter_mut().filter(|r| r.left > 0) {
             r.add(0, block);
         }
         for k in 0..DROPLETS {
             while self.wait[k] < TICK as f32 {
                 let at = self.wait[k] as usize;
-                let mut ring = self.strike(k);
+                let mut ring = self.strike(k, model);
                 if let Some(free) = self.rings.iter_mut().find(|r| r.left == 0) {
                     ring.add(at, block);
                     *free = ring;
@@ -115,6 +132,7 @@ impl Ring {
         let [c, s] = self.turn;
         for i in from..TICK.min(from + self.left as usize) {
             let rise = 1.0 - self.soft;
+            let rise = rise * rise * rise;
             self.soft *= self.ease;
             for (ear, out) in block.iter_mut().enumerate() {
                 out[i] += self.re[ear] * rise;
