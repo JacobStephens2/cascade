@@ -11,6 +11,8 @@ export function PlayButton({ isPlaying, label, onClick }: PlayButtonProps) {
       className={`play-button ${isPlaying ? "is-playing" : "is-paused"}`}
       onClick={onClick}
       aria-label={label}
+      aria-keyshortcuts="P Space"
+      title={`${label} (P or space)`}
     >
       <span className="play-button__ring" aria-hidden />
       <span className="play-button__ring play-button__ring--outer" aria-hidden />

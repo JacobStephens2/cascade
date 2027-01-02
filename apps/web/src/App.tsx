@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { togglesPlayback } from "./core/playbackKey";
 import { useCascade } from "./core/useCascade";
 import { PlayButton } from "./components/PlayButton";
 import { VolumeSlider } from "./components/VolumeSlider";
@@ -25,22 +26,13 @@ export function App() {
   const sync = useSync(snapshot, dispatch);
   const [showCustomTimer, setShowCustomTimer] = useState(false);
 
-  // Space bar toggles play/pause anywhere — the canonical media-app gesture —
-  // except while typing in a field. We preventDefault so it doesn't also
-  // scroll the page or re-activate a focused button (which would double-toggle).
+  // P and the space bar toggle play/pause anywhere, except while typing in a
+  // field. We preventDefault so space doesn't also scroll the page or
+  // re-activate a focused button (which would double-toggle).
   useEffect(() => {
     if (!ready) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space" && e.key !== " ") return;
-      if (e.repeat) return;
-      const el = document.activeElement as HTMLElement | null;
-      const tag = el?.tagName;
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        el?.isContentEditable
-      ) {
+      if (!togglesPlayback(e, document.activeElement as HTMLInputElement | null)) {
         return;
       }
       e.preventDefault();
