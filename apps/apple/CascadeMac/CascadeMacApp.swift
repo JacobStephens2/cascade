@@ -12,12 +12,14 @@ struct CascadeMacApp: App {
 
     var body: some Scene {
         WindowGroup("Cascade", id: "main") {
-            MainWindowView()
+            PlayerView()
                 .environment(store)
                 .frame(minWidth: 420, minHeight: 520)
                 .onOpenURL { store.handleOpenURL($0) }
         }
-        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 560, height: 900)
         .commands { CascadeCommands(store: store) }
 
         MenuBarExtra {

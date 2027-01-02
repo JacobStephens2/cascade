@@ -19,7 +19,7 @@ struct WatchSessionView: View {
                 Text("FOCUS SESSION")
                     .font(.caption2)
                     .tracking(2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CascadeColors.inkDim)
 
                 ForEach(conn.snapshot.focusPresets, id: \.minutes) { preset($0) }
 
@@ -42,7 +42,7 @@ struct WatchSessionView: View {
                 Text("CUSTOM")
                     .font(.caption2)
                     .tracking(2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CascadeColors.inkDim)
                 // Stepper drives via the Digital Crown — no keyboard on the wrist.
                 Stepper(
                     value: Binding(get: { customMinutes }, set: { steppedMinutes = $0 }),
@@ -72,11 +72,11 @@ struct WatchSessionView: View {
                     Text("REMAINING")
                         .font(.caption2)
                         .tracking(2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CascadeColors.inkDim)
                     Text(conn.snapshot.timerRemainingLabel)
                         .font(.title3.monospacedDigit())
                     ProgressView(value: Double(conn.snapshot.timerProgress))
-                        .tint(.cyan)
+                        .tint(CascadeColors.accent)
 
                     Button(role: .destructive) {
                         WatchHaptics.stop()

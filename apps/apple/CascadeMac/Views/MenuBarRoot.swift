@@ -9,11 +9,8 @@ struct MenuBarRoot: View {
     var body: some View {
         let snapshot = store.snapshot
         VStack(alignment: .leading, spacing: 10) {
-            Text("Cascade")
-                .font(.headline)
-            Text(snapshot.timer.statusLabel)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            BrandMark()
+            Text(snapshot.timer.statusLabel).lettering(12, CascadeColors.inkDim)
 
             Divider()
 
@@ -21,20 +18,15 @@ struct MenuBarRoot: View {
             Button {
                 store.dispatch(.togglePlayback)
             } label: {
-                HStack {
-                    Image(systemName: snapshot.isPlaying ? "pause.fill" : "play.fill")
-                    Text(snapshot.primaryButtonLabel)
-                    Spacer()
-                }
-                .contentShape(Rectangle())
+                Label(snapshot.primaryButtonLabel, systemImage: snapshot.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
+            .buttonStyle(.primaryChip)
 
             // Inline volume.
             HStack {
                 Image(systemName: "speaker.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CascadeColors.inkDim)
                 Slider(
                     value: Binding(
                         get: { Double(snapshot.volumePercent) },
@@ -43,32 +35,24 @@ struct MenuBarRoot: View {
                     in: 0 ... 100
                 )
                 Image(systemName: "speaker.wave.3.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CascadeColors.inkDim)
             }
 
             Divider()
 
-            Text("FOCUS SESSION")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .tracking(2)
+            Text("Focus session").headingLettering()
             HStack(spacing: 6) {
                 ForEach(snapshot.timerOptions.focusPresets, id: \.minutes) { preset in
-                    presetButton(preset.shortLabel) {
-                        store.dispatch(.startPomodoro(minutes: preset.minutes))
-                    }
+                    Button(preset.shortLabel) { store.dispatch(.startPomodoro(minutes: preset.minutes)) }
+                        .buttonStyle(.chip)
                 }
             }
 
-            Text("SLEEP TIMER")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .tracking(2)
+            Text("Sleep timer").headingLettering()
             HStack(spacing: 6) {
                 ForEach(snapshot.timerOptions.sleepPresets, id: \.minutes) { preset in
-                    presetButton(preset.shortLabel) {
-                        store.dispatch(.startSleepTimer(minutes: preset.minutes))
-                    }
+                    Button(preset.shortLabel) { store.dispatch(.startSleepTimer(minutes: preset.minutes)) }
+                        .buttonStyle(.ghostChip)
                 }
             }
 
@@ -92,12 +76,8 @@ struct MenuBarRoot: View {
         }
         .padding(14)
         .frame(width: 280)
-    }
-
-    @ViewBuilder
-    private func presetButton(_ label: String, action: @escaping () -> Void) -> some View {
-        Button(label, action: action)
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+        .background { CascadeBackdrop(isPlaying: snapshot.isPlaying, progress: snapshot.timer.progress) }
+        .tint(CascadeColors.accent)
+        .preferredColorScheme(.dark)
     }
 }
