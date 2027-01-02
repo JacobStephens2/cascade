@@ -30,7 +30,8 @@ cargo test --release -p cascade-sound
 - `near.py` holds the goals for heavy water in general, as plain numbers, and
   fits the near model to them. Change the numbers to change the water.
 - `top.py` calms the far model above 5 kHz, which sounded tinny turned up:
-  quieter droplets, and a top that swells together.
+  quieter droplets, a top that swells together, and the same sound in both
+  ears, because a droplet in only one crackled.
 - `match.py` gives the far model the tone of the recording as it plays. The
   live waterfall starts there: height 50, distance 100, no rain.
 - `water.py` holds what they share.
