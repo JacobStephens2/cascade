@@ -1,8 +1,8 @@
 package page.stephens.cascade.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -30,10 +32,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -46,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -57,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -118,26 +122,34 @@ fun CascadeScreen(viewModel: CascadeViewModel) {
                         onChange = viewModel::setVolume,
                         onToggleMute = viewModel::toggleMute,
                     )
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(24.dp))
                     LiveWaterfallControls(
                         sound = snapshot.sound,
                         onChangeScene = viewModel::setScene,
                     )
-                    Spacer(Modifier.height(20.dp))
-                    ListeningStats(
-                        totalLabel = snapshot.listening.totalLabel,
-                        trackingEnabled = snapshot.listening.trackingEnabled,
-                        onToggleTracking = viewModel::setListeningTracking,
-                    )
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(32.dp))
                     TimerControls(
-                        activeKind = snapshot.timer.kind,
                         isActive = snapshot.timer.isActive,
                         options = snapshot.timerOptions,
                         onStartPomodoro = viewModel::startPomodoro,
                         onStartSleep = viewModel::startSleepTimer,
                         onStartStopwatch = viewModel::startStopwatch,
                         onCancel = viewModel::cancelTimer,
+                    )
+                    snapshot.errorMessage?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = it,
+                            color = CascadeColors.Danger,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(32.dp))
+                    ListeningStats(
+                        totalLabel = snapshot.listening.totalLabel,
+                        trackingEnabled = snapshot.listening.trackingEnabled,
+                        onToggleTracking = viewModel::setListeningTracking,
                     )
                     if (syncAvailable) {
                         Spacer(Modifier.height(28.dp))
@@ -150,17 +162,8 @@ fun CascadeScreen(viewModel: CascadeViewModel) {
                             onDeleteAccount = viewModel::deleteAccount,
                         )
                     }
-                    snapshot.errorMessage?.let {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = it,
-                            color = CascadeColors.Danger,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
                     Spacer(Modifier.height(32.dp))
-                    Footer()
+                    Footer(live = snapshot.sound.live)
                 }
             }
         }
@@ -171,8 +174,7 @@ fun CascadeScreen(viewModel: CascadeViewModel) {
 private fun Header(subtitle: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // The web mark is uppercased + tracked + accent-glow via CSS.
         Text(
@@ -184,9 +186,11 @@ private fun Header(subtitle: String) {
                 letterSpacing = 0.18.em,
                 shadow = Shadow(color = CascadeColors.AccentGlow, blurRadius = 24f),
             ),
+            modifier = Modifier.alignByBaseline(),
         )
         Text(
             text = subtitle,
+            modifier = Modifier.alignByBaseline(),
             fontSize = 13.sp,
             letterSpacing = 0.04.em,
             color = CascadeColors.InkDim,
@@ -195,7 +199,7 @@ private fun Header(subtitle: String) {
 }
 
 @Composable
-private fun Footer() {
+private fun Footer(live: Boolean) {
     val uriHandler = LocalUriHandler.current
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -203,7 +207,7 @@ private fun Footer() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "CASCADE · LOOPED",
+            text = if (live) "CASCADE · LIVE" else "CASCADE · LOOPED",
             fontSize = 11.sp,
             letterSpacing = 0.18.em,
             color = CascadeColors.InkFaint,
@@ -223,26 +227,57 @@ private fun Footer() {
 
 @Composable
 private fun TimerReadout(kind: TimerKind, label: String, progress: Float) {
-    AnimatedVisibility(visible = kind != TimerKind.OFF) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    Column(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val name = when (kind) {
+            TimerKind.POMODORO -> "Focus session"
+            TimerKind.SLEEP -> "Sleep timer"
+            TimerKind.STOPWATCH -> "Stopwatch"
+            TimerKind.OFF, TimerKind.JUST_COMPLETED -> null
+        }
+        if (name != null) {
             Text(
-                text = label.ifEmpty { "—" },
+                text = name.uppercase(),
+                color = CascadeColors.Accent,
+                fontSize = 11.sp,
+                letterSpacing = 0.22.em,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        when (kind) {
+            TimerKind.OFF -> Text(
+                text = "NO TIMER RUNNING",
+                color = CascadeColors.InkFaint,
+                fontSize = 12.sp,
+                letterSpacing = 0.18.em,
+            )
+            TimerKind.JUST_COMPLETED -> Text(
+                text = label,
+                color = CascadeColors.Accent,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Light,
+                letterSpacing = 0.1.em,
+            )
+            else -> Text(
+                text = label,
                 style = TextStyle(
                     color = CascadeColors.Ink,
                     fontWeight = FontWeight.Light,
                     fontSize = 52.sp,
                     letterSpacing = 0.04.em,
+                    fontFeatureSettings = "tnum",
                 ),
-                textAlign = TextAlign.Center,
+                maxLines = 1,
             )
-            Spacer(Modifier.height(8.dp))
-            // Thin progress bar — same proportion language as the web readout.
+        }
+        if (kind == TimerKind.POMODORO || kind == TimerKind.SLEEP) {
+            Spacer(Modifier.height(12.dp))
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.5f)
+                    .widthIn(max = 240.dp)
+                    .fillMaxWidth()
                     .height(2.dp)
                     .clip(RoundedCornerShape(1.dp))
                     .background(CascadeColors.PaperStrong),
@@ -388,7 +423,7 @@ private fun VolumeSlider(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                SectionLabel("Volume")
+                ControlLabel("Volume")
             }
             Text(
                 text = if (isMuted) "MUTED" else "$percent%",
@@ -401,6 +436,8 @@ private fun VolumeSlider(
     }
 }
 
+/** The web's slider: a thin line, filled up to a round thumb. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PercentSlider(percent: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     Slider(
@@ -408,11 +445,30 @@ private fun PercentSlider(percent: Int, onChange: (Int) -> Unit, modifier: Modif
         onValueChange = { onChange(it.toInt()) },
         valueRange = 0f..100f,
         modifier = modifier,
-        colors = SliderDefaults.colors(
-            thumbColor = CascadeColors.Ink,
-            activeTrackColor = CascadeColors.Accent,
-            inactiveTrackColor = CascadeColors.PaperStrong,
-        ),
+        thumb = {
+            Box(
+                Modifier
+                    .size(20.dp)
+                    .background(CascadeColors.Ink, CircleShape)
+                    .border(2.dp, CascadeColors.Accent, CircleShape),
+            )
+        },
+        track = {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(PillShape)
+                    .background(CascadeColors.PaperStrong),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(percent / 100f)
+                        .height(4.dp)
+                        .background(CascadeColors.Accent),
+                )
+            }
+        },
     )
 }
 
@@ -422,23 +478,13 @@ private fun LiveWaterfallControls(
     sound: SoundSnapshot,
     onChangeScene: (SoundSnapshot) -> Unit,
 ) {
-    Surface(
-        shape = CardShape,
-        color = CascadeColors.Paper,
-        border = BorderStroke(1.dp, CascadeColors.PaperStrong),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
-            Text(
-                "Live waterfall",
-                color = CascadeColors.InkDim,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            SceneSlider("Height", sound.height) { onChangeScene(sound.copy(height = it)) }
-            SceneSlider("Distance", sound.distance) { onChangeScene(sound.copy(distance = it)) }
-            SceneSlider("Rain", sound.rain) { onChangeScene(sound.copy(rain = it)) }
-        }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ControlLabel("Live waterfall")
+        Text("Made as you listen.", color = CascadeColors.InkDim, fontSize = 13.sp)
+        Spacer(Modifier.height(16.dp))
+        SceneSlider("Height", sound.height) { onChangeScene(sound.copy(height = it)) }
+        SceneSlider("Distance", sound.distance) { onChangeScene(sound.copy(distance = it)) }
+        SceneSlider("Rain", sound.rain) { onChangeScene(sound.copy(rain = it)) }
     }
 }
 
@@ -451,7 +497,7 @@ private fun SceneSlider(name: String, percent: Int, onChange: (Int) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        SectionLabel(name)
+        ControlLabel(name)
         Text(
             text = "$percent%",
             fontSize = 13.sp,
@@ -479,7 +525,7 @@ private fun ListeningStats(
         shape = CardShape,
         color = CascadeColors.Paper,
         border = BorderStroke(1.dp, CascadeColors.PaperStrong),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -506,15 +552,15 @@ private fun ListeningStats(
                     ),
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Track listening", color = CascadeColors.InkDim, fontSize = 13.sp)
+                Text("Track my listening time", color = CascadeColors.InkDim, fontSize = 13.sp)
             }
         }
     }
 }
 
+/** Ways to start a timer; while one runs, only the way to stop it. */
 @Composable
 private fun TimerControls(
-    activeKind: TimerKind,
     isActive: Boolean,
     options: TimerOptions,
     onStartPomodoro: (Int) -> Unit,
@@ -522,51 +568,44 @@ private fun TimerControls(
     onStartStopwatch: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        SectionLabel("Focus session")
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (isActive) {
+        PillChip(text = "Cancel timer", onClick = onCancel)
+        return
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        TimerSection("Focus session") {
             options.focusPresets.forEach { preset ->
                 PillChip(
-                    text = preset.shortLabel,
-                    selected = activeKind == TimerKind.POMODORO,
+                    text = preset.label,
+                    solid = true,
                     onClick = { onStartPomodoro(preset.minutes) },
                 )
             }
         }
-        Spacer(Modifier.height(18.dp))
-        SectionLabel("Sleep timer")
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TimerSection("Sleep timer") {
             options.sleepPresets.forEach { preset ->
-                PillChip(
-                    text = preset.shortLabel,
-                    selected = activeKind == TimerKind.SLEEP,
-                    onClick = { onStartSleep(preset.minutes) },
-                )
+                PillChip(text = preset.label, onClick = { onStartSleep(preset.minutes) })
             }
         }
-
-        Spacer(Modifier.height(18.dp))
-        SectionLabel("Stopwatch")
-        Spacer(Modifier.height(8.dp))
-        PillChip(
-            text = "Start stopwatch",
-            selected = activeKind == TimerKind.STOPWATCH,
-            onClick = onStartStopwatch,
-        )
-
-        Spacer(Modifier.height(18.dp))
+        TimerSection("Stopwatch") {
+            PillChip(text = "Start stopwatch", onClick = onStartStopwatch)
+        }
         CustomDurationSection(
             options = options,
             onStartPomodoro = onStartPomodoro,
             onStartSleep = onStartSleep,
         )
+    }
+}
 
-        if (isActive) {
-            Spacer(Modifier.height(14.dp))
-            PillChip(text = "Cancel timer", selected = false, onClick = onCancel)
-        }
+@Composable
+private fun TimerSection(title: String, chips: @Composable RowScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(title)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = chips)
     }
 }
 
@@ -576,6 +615,7 @@ private fun CustomDurationSection(
     onStartPomodoro: (Int) -> Unit,
     onStartSleep: (Int) -> Unit,
 ) {
+    var open by remember { mutableStateOf(false) }
     // false = Focus session, true = Sleep timer.
     var sleepMode by remember { mutableStateOf(false) }
     // null until the user types, so the field shows the core's pre-fill for
@@ -584,42 +624,52 @@ private fun CustomDurationSection(
     val minutesText = typedText
         ?: (if (sleepMode) options.customSleepMinutes else options.customFocusMinutes).toString()
 
-    SectionLabel("Custom")
-    Spacer(Modifier.height(8.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PillChip(text = "Focus", selected = !sleepMode, onClick = { sleepMode = false; typedText = null })
-        PillChip(text = "Sleep", selected = sleepMode, onClick = { sleepMode = true; typedText = null })
+    TimerSection("Custom") {
+        PillChip(text = "Custom…", selected = open, onClick = { open = !open })
     }
-    Spacer(Modifier.height(8.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    if (!open) return
+    Surface(
+        shape = CardShape,
+        color = CascadeColors.Paper,
+        border = BorderStroke(1.dp, CascadeColors.PaperStrong),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
-            value = minutesText,
-            onValueChange = { new ->
-                typedText = new.filter { it.isDigit() }.take(options.maxMinutes.toString().length)
-            },
-            label = { Text("Minutes") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.size(width = 120.dp, height = 64.dp),
-        )
-        Button(
-            shape = PillShape,
-            onClick = {
-                // Only a positive whole number crosses; the core clamps the rest.
-                val m = minutesText.toIntOrNull() ?: return@Button
-                if (m > 0) {
-                    typedText = null
-                    if (sleepMode) onStartSleep(m) else onStartPomodoro(m)
-                }
-            },
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(if (sleepMode) "Start sleep" else "Start focus")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PillChip(text = "Focus", selected = !sleepMode, onClick = { sleepMode = false; typedText = null })
+                PillChip(text = "Sleep", selected = sleepMode, onClick = { sleepMode = true; typedText = null })
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { new ->
+                        typedText = new.filter { it.isDigit() }.take(options.maxMinutes.toString().length)
+                    },
+                    label = { Text("Minutes") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(110.dp),
+                )
+                Button(
+                    shape = PillShape,
+                    onClick = {
+                        // Only a positive whole number crosses; the core clamps the rest.
+                        val m = minutesText.toIntOrNull() ?: return@Button
+                        if (m > 0) {
+                            typedText = null
+                            if (sleepMode) onStartSleep(m) else onStartPomodoro(m)
+                        }
+                    },
+                ) {
+                    Text(if (sleepMode) "Start sleep timer" else "Start session", fontSize = 13.sp)
+                }
+            }
         }
     }
 }
@@ -682,11 +732,12 @@ private fun AccountControls(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.weight(1f),
                 )
-                Button(
-                    shape = PillShape,
-                    onClick = { onRequestSignInLink(email) },
+                PillChip(
+                    text = "Email me a link",
+                    selected = true,
                     enabled = !account.busy,
-                ) { Text("Email link") }
+                    onClick = { onRequestSignInLink(email) },
+                )
             }
             Spacer(Modifier.height(8.dp))
             // Step 2 — paste the link from the email to finish.
@@ -703,11 +754,12 @@ private fun AccountControls(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.weight(1f),
                 )
-                Button(
-                    shape = PillShape,
-                    onClick = { onSubmitSignInLink(link) },
+                PillChip(
+                    text = "Sign in",
+                    selected = true,
                     enabled = !account.busy,
-                ) { Text("Sign in") }
+                    onClick = { onSubmitSignInLink(link) },
+                )
             }
         }
         account.statusLabel?.let {
@@ -735,42 +787,82 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Pill-shaped ghost chip matching the web `.chip--ghost` (accent when active). */
+/** The tracked capitals beside a slider: the web's control labels. */
 @Composable
-private fun PillChip(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun ControlLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        color = CascadeColors.InkDim,
+        fontSize = 12.sp,
+        letterSpacing = 0.16.em,
+    )
+}
+
+/** Pill button: the web's `.chip` when `solid`, else `.chip--ghost` (accent when selected). */
+@Composable
+private fun PillChip(
+    text: String,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+    solid: Boolean = false,
+    enabled: Boolean = true,
+) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
         shape = PillShape,
-        color = if (selected) CascadeColors.AccentSoft else Color.Transparent,
-        border = BorderStroke(1.dp, if (selected) CascadeColors.Accent else CascadeColors.PaperStrong),
+        color = if (solid) CascadeColors.Paper else Color.Transparent,
+        border = when {
+            solid -> null
+            selected -> BorderStroke(1.dp, CascadeColors.Accent)
+            else -> BorderStroke(1.dp, CascadeColors.PaperStrong)
+        },
     ) {
         Text(
             text = text,
-            color = if (selected) CascadeColors.Accent else CascadeColors.InkDim,
+            color = when {
+                solid -> CascadeColors.Ink
+                selected -> CascadeColors.Accent
+                else -> CascadeColors.InkDim
+            },
             fontSize = 13.sp,
             letterSpacing = 0.06.em,
+            maxLines = 1,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
         )
     }
 }
 
+/** The web's backdrop: three soft glows over near-black, brighter while playing. */
 @Composable
 private fun WaterfallBackdrop(active: Boolean) {
-    // The web shell paints a radial accent glow at 50% 0% over a bg→bg-deep
-    // wash, brighter while playing. Approximate it with a top-centered radial.
-    val glow = if (active) 0.16f else 0.07f
+    val strength by animateFloatAsState(if (active) 1f else 0.55f, tween(800), label = "glow")
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CascadeColors.BgDeep)
+            .background(Brush.verticalGradient(listOf(CascadeColors.Bg, CascadeColors.BgDeep)))
             .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(CascadeColors.Accent.copy(alpha = glow), Color.Transparent),
-                        center = Offset(size.width / 2f, 0f),
-                        radius = size.maxDimension * 0.7f,
-                    ),
-                )
+                // One glow, centred at a share of the screen and stretched to
+                // its shape.
+                fun glow(color: Color, x: Float, y: Float) {
+                    val centre = Offset(size.width * x, size.height * y)
+                    val radius = size.width * 0.525f
+                    scale(1f, size.height / size.width, centre) {
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(color.copy(alpha = color.alpha * 0.55f * strength), Color.Transparent),
+                                centre,
+                                radius,
+                            ),
+                            radius,
+                            centre,
+                        )
+                    }
+                }
+                glow(if (active) Color(0xFF11465F) else Color(0xFF0B2D3D), 0.2f, 0.35f)
+                glow(CascadeColors.Accent.copy(alpha = 0.35f), 0.8f, 0.65f)
+                glow(Color(0x2EB4EAF8), 0.5f, 0.95f)
             },
     )
 }

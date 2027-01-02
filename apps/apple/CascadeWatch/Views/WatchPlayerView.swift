@@ -15,18 +15,27 @@ struct WatchPlayerView: View {
                 .font(.caption.monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CascadeColors.inkDim)
 
             Button(action: togglePlayback) {
                 Image(systemName: conn.snapshot.isPlaying ? "pause.fill" : "play.fill")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 44, height: 44)
-                    .padding(20)
+                    .frame(width: 34, height: 34)
+                    .foregroundStyle(CascadeColors.ink)
+                    .shadow(color: CascadeColors.accent.opacity(0.5), radius: 6)
+                    .offset(x: conn.snapshot.isPlaying ? 0 : 2)
+                    .frame(width: 92, height: 92)
+                    .background(CascadeColors.accent.opacity(conn.snapshot.isPlaying ? 0.16 : 0.06), in: .circle)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(CascadeColors.accent.opacity(conn.snapshot.isPlaying ? 1 : 0.35), lineWidth: 1.5)
+                            .shadow(color: conn.snapshot.isPlaying ? CascadeColors.accentGlow : .clear, radius: 8)
+                    )
+                    .contentShape(.circle)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
-            .clipShape(Circle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(conn.snapshot.isPlaying ? "Pause" : "Play")
 
             HStack(spacing: 4) {
                 Button {
@@ -37,13 +46,13 @@ struct WatchPlayerView: View {
                         .font(.caption2)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(conn.snapshot.isMuted ? .cyan : .secondary)
+                .foregroundStyle(conn.snapshot.isMuted ? CascadeColors.accent : CascadeColors.inkDim)
                 .accessibilityLabel(conn.snapshot.isMuted ? "Unmute" : "Mute")
                 ProgressView(value: Double(conn.snapshot.volumePercent), total: 100)
-                    .tint(.cyan)
+                    .tint(CascadeColors.accent)
                 Text(conn.snapshot.isMuted ? "Muted" : "\(conn.snapshot.volumePercent)%")
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CascadeColors.inkDim)
             }
         }
         .padding(.horizontal, 4)

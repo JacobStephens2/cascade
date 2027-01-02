@@ -18,7 +18,7 @@ struct CascadeiOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            CascadeScreen()
+            PlayerView()
                 .environment(store)
                 .onAppear {
                     wireWatchConnectivity()

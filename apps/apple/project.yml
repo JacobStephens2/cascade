@@ -157,10 +157,11 @@ targets:
     type: application
     platform: watchOS
     sources:
-      # The whole CascadeShared/ tree is on the include path, but only the
-      # Watch/WatchProtocol.swift file is actually needed on the watch — the
-      # rest pulls in AVFoundation / IOKit headers that aren't available here.
+      # Only the protocol and the colours are needed on the watch. The rest of
+      # CascadeShared/ pulls in AVFoundation / IOKit headers that aren't
+      # available here.
       - path: CascadeShared/Watch
+      - path: CascadeShared/UI/CascadeColors.swift
       - path: CascadeWatch
         excludes:
           - "Resources/.gitkeep"
