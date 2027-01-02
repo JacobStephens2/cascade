@@ -268,25 +268,26 @@ fn height_brings_the_boom() {
 
 #[test]
 fn moving_a_slider_does_not_click() {
-    // Loudest sample-to-sample step in the top of the range, where a click
-    // would stand out, with the sliders still and with them jumping about.
-    let steepest = |moving: bool| {
-        let mut w = Waterfall::new(48_000.0, 8);
-        let mut top: f32 = 0.0;
-        for i in 0..400 {
-            if moving {
-                let v = (i % 5) as f32 / 4.0;
-                w.set_scene(scene([v, 1.0 - v, 0.0]));
-            }
-            let [l, _] = play(&mut w, 480);
-            for x in l.windows(4) {
-                top = top.max((x[3] - 3.0 * x[2] + 3.0 * x[1] - x[0]).abs());
-            }
+    // Jump between five stops, always the same number of samples apart and a
+    // whole number of the engine's steps, so that a click would fall on the
+    // same sample every time. Then add up the sharpness of the sound, sample
+    // by sample after the jump: a click stands out from the rest.
+    const APART: usize = 512;
+    let mut w = Waterfall::new(48_000.0, 8);
+    let mut sharp = [0.0f64; APART];
+    for i in 0..1000 {
+        let v = (i % 5) as f32 / 4.0;
+        w.set_scene(scene([v, 1.0 - v, 0.0]));
+        let [l, _] = play(&mut w, APART);
+        for (sum, x) in sharp.iter_mut().zip(l.windows(4)) {
+            *sum += ((x[3] - 3.0 * x[2] + 3.0 * x[1] - x[0]) as f64).powi(2);
         }
-        top
-    };
-    let (still, moving) = (steepest(false), steepest(true));
-    assert!(moving < 1.6 * still, "{moving} against {still}");
+    }
+    let sharp = &mut sharp[..APART - 3];
+    let loudest = sharp.iter().copied().fold(0.0, f64::max);
+    sharp.sort_by(f64::total_cmp);
+    let usual = sharp[sharp.len() / 2];
+    assert!(loudest < 2.0 * usual, "{:.2} times", loudest / usual);
 }
 
 #[test]

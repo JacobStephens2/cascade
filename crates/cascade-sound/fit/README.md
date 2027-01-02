@@ -12,7 +12,8 @@ REC=../../../assets/The_Falls.ogg
 python fit.py $REC first.json                # a few minutes
 python refine.py $REC first.json falls.json  # about 20 minutes
 python near.py falls.json near.json          # a few minutes
-python match.py $REC falls.json far.json     # under a minute
+python top.py falls.json top.json            # at once
+python match.py $REC top.json far.json       # under a minute
 python - <<END
 import water
 water.to_rust(water.read("far.json"), "FALLS", "Fitted to \`assets/The_Falls.ogg\`.", "../src/falls.rs")
@@ -28,6 +29,8 @@ cargo test --release -p cascade-sound
   bands move together.
 - `near.py` holds the goals for heavy water in general, as plain numbers, and
   fits the near model to them. Change the numbers to change the water.
+- `top.py` calms the far model above 5 kHz, which sounded tinny turned up:
+  quieter droplets, and a top that swells together.
 - `match.py` gives the far model the tone of the recording as it plays. The
   live waterfall starts there: height 50, distance 100, no rain.
 - `water.py` holds what they share.
