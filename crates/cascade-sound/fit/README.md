@@ -29,9 +29,8 @@ cargo test --release -p cascade-sound
   bands move together.
 - `near.py` holds the goals for heavy water in general, as plain numbers, and
   fits the near model to them. Change the numbers to change the water.
-- `top.py` calms the far model above 5 kHz, which sounded tinny turned up:
-  quieter droplets, a top that swells together, and the same sound in both
-  ears, because a droplet in only one crackled.
+- `top.py` calms the far model above 5 kHz, which sounded tinny and crackled:
+  quieter and longer droplets, no splashes, and the same sound in both ears.
 - `match.py` gives the far model the tone of the recording as it plays. The
   live waterfall starts there: height 50, distance 100, no rain.
 - `water.py` holds what they share.
@@ -44,8 +43,7 @@ Things worth knowing:
 - The recording is nearly empty above 11 kHz and nearly mono above 7 kHz.
   Both are the coder's doing. Up to `match.py` the model carries on gently
   above 10.5 kHz and stays wide; `match.py` then follows the recording in the
-  far model only. The highest splash band can't be fitted from this recording: the
-  numbers were set from another one, and should be refitted from our own.
+  far model only.
 - The level from 9 to 10.5 kHz follows the recording, so it includes some of
   the coder's roll-off.
 - `score/` measures any made sound: `score.py` against one recording, and

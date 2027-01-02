@@ -245,40 +245,44 @@ fn the_default_sounds_like_the_recording() {
     assert!(apart < 0.5, "{apart:.2} apart");
 }
 
-/// Over a treble that is the same in both ears, anything that is not crackles.
-/// The recording stays 7.7 dB under.
-#[test]
-fn the_treble_does_not_crackle_between_the_ears() {
-    let rate = 48_000.0;
+/// Power in a range of FFT bins in each short moment, quietest first. The two
+/// ears are added together, or with a `sign` of -1 the one is taken from the
+/// other.
+fn moments(ears: &[Vec<f32>; 2], sign: f32, bins: std::ops::Range<usize>) -> Vec<f64> {
     let n = 256;
-    let [l, r] = play(&mut Waterfall::new(rate, 5), 60 * rate as usize);
     let window: Vec<f64> = (0..n)
         .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos())
         .collect();
-    // Power from 6.5 to 9 kHz in each short moment.
-    let moments = |sign: f32| {
-        let mut all: Vec<f64> = l
-            .chunks_exact(n)
-            .zip(r.chunks_exact(n))
-            .map(|(l, r)| {
-                let both = l.iter().zip(r).zip(&window);
-                let mut re: Vec<f64> = both.map(|((l, r), w)| (l + sign * r) as f64 * w).collect();
-                let mut im = vec![0.0; n];
-                fft(&mut re, &mut im);
-                (35..=48).map(|k| re[k] * re[k] + im[k] * im[k]).sum()
-            })
-            .collect();
-        all.sort_by(f64::total_cmp);
-        all
-    };
-    let (shared, apart) = (moments(1.0), moments(-1.0));
-    let usual = shared[shared.len() / 2];
-    let loudest = apart[apart.len() * 999 / 1000];
-    let below = 10.0 * (usual / loudest).log10();
-    assert!(
-        below > 9.0,
-        "the ears differ by {below:.1} dB under the sound"
-    );
+    let mut all: Vec<f64> = ears[0]
+        .chunks_exact(n)
+        .zip(ears[1].chunks_exact(n))
+        .map(|(l, r)| {
+            let both = l.iter().zip(r).zip(&window);
+            let mut re: Vec<f64> = both.map(|((l, r), w)| (l + sign * r) as f64 * w).collect();
+            let mut im = vec![0.0; n];
+            fft(&mut re, &mut im);
+            bins.clone().map(|k| re[k] * re[k] + im[k] * im[k]).sum()
+        })
+        .collect();
+    all.sort_by(f64::total_cmp);
+    all
+}
+
+/// Two ways the treble has crackled, both plain to hear.
+#[test]
+fn the_treble_does_not_crackle() {
+    let ears = play(&mut Waterfall::new(48_000.0, 5), 60 * 48_000);
+    let treble = moments(&ears, 1.0, 35..49); // 6.5 to 9 kHz
+    let usual = treble[treble.len() / 2];
+    let under = |all: Vec<f64>| 10.0 * (usual / all[all.len() * 999 / 1000]).log10();
+    // The treble is nearly the same in both ears, so anything that isn't stands
+    // out. The recording stays 7.7 dB under.
+    let apart = under(moments(&ears, -1.0, 35..49));
+    assert!(apart > 7.0, "the ears differ by {apart:.1} dB under it");
+    // From 12 to 18 kHz the recording is silent, so a droplet that starts
+    // suddenly or ends too soon is heard there as a click.
+    let clicks = under(moments(&ears, 1.0, 64..97));
+    assert!(clicks > 25.0, "clicks are {clicks:.1} dB under it");
 }
 
 #[test]

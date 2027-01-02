@@ -16,6 +16,8 @@ import water as w
 SEEDS, SECONDS = 6, 200
 # Silence, as far as the engine is concerned.
 FLOOR_DB = -125
+# The usual difference between the ears above 6 kHz, as a share of the average.
+PATCHES = 0.3
 
 
 def tables(x):
@@ -30,6 +32,10 @@ def main():
     rounds = int(sys.argv[4]) if len(sys.argv) > 4 else 4
     model = w.from_rust(source) if source.endswith(".rs") else w.read(source)
     wanted = tables(w.load(recording))
+    # What differs between the ears up there comes in short patches. Aim for how
+    # much there usually is, not for the average.
+    patchy = w.HIGH_HZ > 6100
+    wanted["high"][patchy, 2] = 1 - PATCHES * (1 - wanted["high"][patchy, 2])
     top, joined = w.HIGH_HZ > 9000, w.HIGH_HZ > 5000
     model["high"][top, :2] = np.maximum(wanted["high"][top, :2], FLOOR_DB)
     model["high"][joined, 2:] = wanted["high"][joined, 2:]

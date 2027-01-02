@@ -9,6 +9,10 @@ use libm::{cosf, expf, logf, powf, sinf, sqrtf};
 const RINGS: usize = 48;
 /// How many times louder than the quietest a droplet may be.
 const LOUDEST: f32 = 5.0;
+/// How long a droplet takes to swell, as a share of the time it takes to fade.
+const EASE: f32 = 0.5;
+/// Keeps its energy what a sudden one would have.
+const SWELL: f32 = 2.25;
 
 #[derive(Clone, Copy, Default)]
 struct Ring {
@@ -79,7 +83,8 @@ impl Droplets {
         let [alike, turned] = model.tone(hz).alike;
         let own = sqrtf((1.0 - alike * alike - turned * turned).max(0.0));
         let lean = expf(lean * own);
-        let loud = [self.loud[k] * size / lean, self.loud[k] * size * lean];
+        let loud = self.loud[k] * size * SWELL;
+        let loud = [loud / lean, loud * lean];
         let [a, b] = phase.map(|p| [sinf(p), cosf(p)]);
         let right = [
             alike * a[0] + turned * a[1] + own * b[0],
@@ -89,7 +94,9 @@ impl Droplets {
         let life = cycles / hz * self.rate;
         let fall = expf(-1.0 / life);
         let w = TAU * hz / self.rate;
-        let ease = expf(-1.0 / (0.12 * life));
+        // A sudden start would splash every pitch at once: a click, and plain to
+        // hear where the water is silent.
+        let ease = expf(-1.0 / (EASE * life));
         Ring {
             left: (life * 7.0) as u32 + 1,
             re: [loud[0] * a[0], loud[1] * right[0]],
@@ -125,6 +132,7 @@ impl Ring {
         let [c, s] = self.turn;
         for i in from..TICK.min(from + self.left as usize) {
             let rise = 1.0 - self.soft;
+            let rise = rise * rise * rise;
             self.soft *= self.ease;
             for (ear, out) in block.iter_mut().enumerate() {
                 out[i] += self.re[ear] * rise;
